@@ -310,12 +310,15 @@ namespace AwesomeTaskManager.Editor
             EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
             Persistence.OnDiskDataChanged -= OnExternalDiskDataChanged;
             Persistence.OnDiskDataChanged += OnExternalDiskDataChanged;
+            Persistence.OnDataLoaded -= SyncFiltersToData;
+            Persistence.OnDataLoaded += SyncFiltersToData;
         }
 
         private void OnDisable() 
         { 
             EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
             Persistence.OnDiskDataChanged -= OnExternalDiskDataChanged;
+            Persistence.OnDataLoaded -= SyncFiltersToData;
             if (_instance == this) _instance = null;
             Save(); 
         }
@@ -324,6 +327,7 @@ namespace AwesomeTaskManager.Editor
         {
             EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
             Persistence.OnDiskDataChanged -= OnExternalDiskDataChanged;
+            Persistence.OnDataLoaded -= SyncFiltersToData;
             if (_instance == this) _instance = null;
         }
 
@@ -387,10 +391,10 @@ namespace AwesomeTaskManager.Editor
             {
                 _showArchived = _data.userSettings.showArchived;
                 _myTasksOnly = _data.userSettings.myTasksOnly;
-                if (!string.IsNullOrEmpty(_data.userSettings.searchFilter)) _searchFilter = _data.userSettings.searchFilter;
-                if (!string.IsNullOrEmpty(_data.userSettings.categoryFilter)) _categoryFilter = _data.userSettings.categoryFilter;
-                if (!string.IsNullOrEmpty(_data.userSettings.assigneeFilter)) _assigneeFilter = _data.userSettings.assigneeFilter;
-                if (_data.userSettings.priorityFilter > 0) _priorityFilter = _data.userSettings.priorityFilter;
+                _searchFilter = _data.userSettings.searchFilter ?? "";
+                _categoryFilter = _data.userSettings.categoryFilter ?? "";
+                _assigneeFilter = _data.userSettings.assigneeFilter ?? "";
+                _priorityFilter = _data.userSettings.priorityFilter;
             }
             ApplyPostLoadVisualState();
             
@@ -403,7 +407,9 @@ namespace AwesomeTaskManager.Editor
         public static bool OpenCardDetails(string cardId)
         {
             var window = Instance;
-            var data = Persistence.Load() ?? window?._data;
+            var data = Persistence.Load();
+            if (data == null && window != null) data = window._data;
+
             if (data?.boards != null)
             {
                 foreach (var board in data.boards)
@@ -850,23 +856,29 @@ namespace AwesomeTaskManager.Editor
             }
         }
 
+        internal void SyncFiltersToData(SaveData data)
+        {
+            if (data == null) return;
+            data.lastBoardIndex = _boardIndex;
+            data.userSettings ??= new UserSaveData();
+            data.userSettings.lastBoardIndex = _boardIndex;
+            data.userSettings.showArchived = _showArchived;
+            data.userSettings.myTasksOnly = _myTasksOnly;
+            data.userSettings.searchFilter = _searchFilter;
+            data.userSettings.categoryFilter = _categoryFilter;
+            data.userSettings.assigneeFilter = _assigneeFilter;
+            data.userSettings.priorityFilter = _priorityFilter;
+            data.userSettings.currentThemeIndex = data.currentThemeIndex;
+            if (data.themes != null && data.currentThemeIndex >= 0 && data.currentThemeIndex < data.themes.Count && data.themes[data.currentThemeIndex] != null)
+            {
+                data.userSettings.selectedThemeName = data.themes[data.currentThemeIndex].name;
+            }
+        }
+
         public void Save()
         {
             if (_data == null) return;
-            _data.lastBoardIndex = _boardIndex;
-            _data.userSettings ??= new UserSaveData();
-            _data.userSettings.lastBoardIndex = _boardIndex;
-            _data.userSettings.showArchived = _showArchived;
-            _data.userSettings.myTasksOnly = _myTasksOnly;
-            _data.userSettings.searchFilter = _searchFilter;
-            _data.userSettings.categoryFilter = _categoryFilter;
-            _data.userSettings.assigneeFilter = _assigneeFilter;
-            _data.userSettings.priorityFilter = _priorityFilter;
-            _data.userSettings.currentThemeIndex = _data.currentThemeIndex;
-            if (_data.themes != null && _data.currentThemeIndex >= 0 && _data.currentThemeIndex < _data.themes.Count && _data.themes[_data.currentThemeIndex] != null)
-            {
-                _data.userSettings.selectedThemeName = _data.themes[_data.currentThemeIndex].name;
-            }
+            SyncFiltersToData(_data);
             Persistence.Save(_data);
             _lastDiskTimestamp = Persistence.GetDiskTimestamp();
             ReloadAllOpenWindows();

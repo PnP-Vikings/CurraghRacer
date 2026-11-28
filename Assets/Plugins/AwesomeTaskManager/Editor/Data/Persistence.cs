@@ -21,6 +21,7 @@ namespace AwesomeTaskManager.Data
         public static bool SuppressReloadEvents { get; set; } = false;
 
         public static event Action OnDiskDataChanged;
+        public static Action<SaveData> OnDataLoaded;
 
         public static string GetSaveDirectory()
         {
@@ -137,6 +138,7 @@ namespace AwesomeTaskManager.Data
                 clone.userSettings = InMemoryDataOverride.userSettings;
                 clone.currentThemeIndex = InMemoryDataOverride.currentThemeIndex;
                 clone.Normalize();
+                OnDataLoaded?.Invoke(clone);
                 return clone;
             }
 
@@ -339,6 +341,7 @@ namespace AwesomeTaskManager.Data
                 }
             }
 
+            OnDataLoaded?.Invoke(data);
             return data;
         }
 
