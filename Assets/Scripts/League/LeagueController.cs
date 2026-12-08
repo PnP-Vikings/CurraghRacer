@@ -252,6 +252,11 @@ namespace League
             }
             
             CheckIfPlayerHasJoinedLeagueTaskIsCompleted();
+
+            if (SaveSystem.Instance != null)
+            {
+                SaveSystem.Instance.UpdateCachedSaveData();
+            }
         }
 
         public void GenerateRaceSchedule()
@@ -293,6 +298,10 @@ namespace League
                 currentLeague.raceDays = trimmedDays.ToArray();
             }
 
+            if (SaveSystem.Instance != null)
+            {
+                SaveSystem.Instance.UpdateCachedSaveData();
+            }
         }
 
         /// <summary>
@@ -319,7 +328,10 @@ namespace League
             // Update standings after race results
             currentLeague.RecalculateStandings();
             
-            
+            if (SaveSystem.Instance != null)
+            {
+                SaveSystem.Instance.UpdateCachedSaveData();
+            }
         }
 
         /// <summary>
@@ -429,6 +441,11 @@ namespace League
             currentLeague.RecalculateStandings();
             // Advance to next race
             AdvanceToNextRace();
+
+            if (SaveSystem.Instance != null)
+            {
+                SaveSystem.Instance.UpdateCachedSaveData();
+            }
         }
 
         private void CompleteSeasonInternal()
@@ -459,7 +476,11 @@ namespace League
             {
                 leagueCompleteCard.SetLeagueCompletionData(currentLeague, playerFinalPosition, currentLeague.teams.Length, currentLeague.GetTeamPoints(playerTeam), currentLeague.GetTeamWins(playerTeam),false,false);
             }
-            
+
+            if (SaveSystem.Instance != null)
+            {
+                SaveSystem.Instance.UpdateCachedSaveData();
+            }
         }
         
         public void StartNewSeason()
@@ -492,7 +513,10 @@ namespace League
             
             Debug.Log($"Starting new season {currentLeague.currentSeason} in league '{currentLeague.leagueName}'");
             
-            
+            if (SaveSystem.Instance != null)
+            {
+                SaveSystem.Instance.UpdateCachedSaveData();
+            }
         }
         
 
@@ -527,6 +551,11 @@ namespace League
                 }
                 
                 Debug.Log($"League '{currentLeague.leagueName}' has been cleared and reset!");
+
+                if (SaveSystem.Instance != null)
+                {
+                    SaveSystem.Instance.UpdateCachedSaveData();
+                }
             }
             else
             {
@@ -545,6 +574,11 @@ namespace League
             {
                 GenerateRaceSchedule(); // Calls the race generation logic
                 Debug.Log($"Race schedule regenerated for '{currentLeague.leagueName}'!");
+
+                if (SaveSystem.Instance != null)
+                {
+                    SaveSystem.Instance.UpdateCachedSaveData();
+                }
             }
             else
             {
@@ -842,6 +876,11 @@ namespace League
                     currentLeague = leagues[0];
                     nextLeague = leagues.Length > 1 ? leagues[1] : null;
                     Debug.Log("Tutorial league added to leagues list.");
+
+                    if (SaveSystem.Instance != null)
+                    {
+                        SaveSystem.Instance.UpdateCachedSaveData();
+                    }
                 }
                 else
                 {
@@ -869,6 +908,11 @@ namespace League
                     }
                     nextLeague = leagues.Length > 1 ? leagues[1] : null;
                     Debug.Log("Tutorial league removed from leagues list.");
+
+                    if (SaveSystem.Instance != null)
+                    {
+                        SaveSystem.Instance.UpdateCachedSaveData();
+                    }
                 }
                 else
                 {
@@ -968,6 +1012,11 @@ namespace League
             else
             {
                 leagues = new[] { league };
+            }
+
+            if (SaveSystem.Instance != null)
+            {
+                SaveSystem.Instance.UpdateCachedSaveData();
             }
         }
 

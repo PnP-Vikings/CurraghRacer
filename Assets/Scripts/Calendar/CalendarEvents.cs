@@ -49,6 +49,40 @@ namespace Calendar
             calendarDayEvents.Remove(eventType);
         }
 
+        
+        public int GetDaysUntilNextRace(System.DateTime date)
+        {
+            const int maxDaysToSearch = 365;
+            //Check if there is a race today
+            List<DayEventType> eventsToday = GetEventsOnDate(date);
+
+            if (eventsToday.Count > 0)
+            {
+                foreach (var evt in eventsToday)
+                {
+                    if(evt.OccasionType == OccasionType.Race)
+                        return 0;
+                }
+            }
+            
+            // Start checking from tomorrow (or from date if today can count)
+            for (int i = 1; i <= maxDaysToSearch; i++)
+            {
+                System.DateTime checkDate = date.AddDays(i);
+                List<DayEventType> eventsOnDate = GetEventsOnDate(checkDate);
+
+                foreach (var evt in eventsOnDate)
+                {
+                    if (evt != null && evt.eventActive && evt.OccasionType == OccasionType.Race)
+                    {
+                        return i; // Found the next race 'i' days away
+                    }
+                }
+            }
+
+            return -1; // No upcoming race found within search window
+        }
+        
         /// <summary>
         /// Get all events (custom and common holidays) occurring on the specified date
         /// </summary>
@@ -235,4 +269,6 @@ namespace Calendar
             return raceEvent;
         }
     }
+    
+  
 }

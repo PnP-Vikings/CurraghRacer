@@ -14,6 +14,7 @@ public class DaySummaryPanel : MonoBehaviour
   [SerializeField] private TMP_Text teamHappinessNEWValueText;
   [SerializeField] private TMP_Text teamHappinessDifferenceValueText;
   [SerializeField] private DailyCurrencyTracker dailyCurrencyTracker;
+  [SerializeField] private TMP_Text daysUntilNextRaceText;
 
   private void OnEnable()
   {
@@ -39,6 +40,8 @@ public class DaySummaryPanel : MonoBehaviour
       euroDifferenceValueText.text = "0";
     if(teamHappinessDifferenceValueText != null)
       teamHappinessDifferenceValueText.text = "0";
+    if(daysUntilNextRaceText != null)
+      daysUntilNextRaceText.text = "0";
     if (PlayerManager.Instance != null && PlayerManager.Instance.GetDailyCurrencyTracker() != null)
     {
       dailyCurrencyTracker = PlayerManager.Instance.GetDailyCurrencyTracker();
@@ -72,7 +75,31 @@ public class DaySummaryPanel : MonoBehaviour
       euroDifferenceValueText.text = (dailyCurrencyTracker.euroAtEndOfDay - dailyCurrencyTracker.euroAtStartOfDay).ToString();
       teamHappinessDifferenceValueText.text = (dailyCurrencyTracker.teamHappinessEndOfDay - dailyCurrencyTracker.teamHappinessStartOfDay).ToString();
     }
-   
+
+
+    if (TimeManager.Instance != null && LeagueController.Instance.hasPlayerJoinedLeague&& daysUntilNextRaceText != null)
+    {
+      int nextRace = TimeManager.Instance.GetDaysUntilNextRace();
+      daysUntilNextRaceText.text =nextRace.ToString();
+      
+      if (nextRace == 0)
+      {
+        daysUntilNextRaceText.text = "Today!";
+      }
+      else if (nextRace > 0)
+      {
+        daysUntilNextRaceText.text = $"{nextRace} days";
+      }
+      else if (nextRace == -1)
+      {
+        daysUntilNextRaceText.text = "No upcoming races";
+      }
+    }
+    else
+    {
+      daysUntilNextRaceText.text = "N/A";
+    }
+    
     DOVirtual.DelayedCall(15f, () =>
     {
       this.gameObject.SetActive(false);

@@ -289,6 +289,14 @@ Assets/Plugins/AwesomeTaskManager/
 
 ## 📄 Changelog
 
+### v2.7.2 (macOS Text Field Improvements)
+- **Fixed** 🖥 **High-DPI Text Field Rendering** — cleared inherited scaled backgrounds from themed text fields so they render correctly on Retina Macs and other high-DPI displays.
+- **Improved** 📝 **macOS Note Editor Font** — use Menlo for note editing on macOS while retaining Consolas on other platforms.
+
+### v2.7.1 (Filter Persistence & Reload Fixes)
+- **Fixed** 🔍 **Filter State Reset** — resolved a bug where editing a card in the Card Detail window would reset the TaskBoard filters (Search, Category, Assignee, Priority) to a stale state. Filter session state is now correctly synchronized before saving.
+- **Fixed** 🔄 **Sticky Filters** — resolved an issue where clearing a filter (setting it to "All" or empty) was sometimes ignored when reloading data from disk, causing the previous filter to "stick".
+
 ### v2.7 (Export & Import Out of Beta, Clickable Script & Card References in Notes, Themed Scrollbars, Responsive Layout & Board Improvements)
 
 #### 📤 Export & Import (Out of Beta)

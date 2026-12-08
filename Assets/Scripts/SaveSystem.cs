@@ -505,12 +505,26 @@ public class SaveSystem : MonoBehaviour
     {
         // Subscribe to scene loaded events to restore team stats after scene transitions
         SceneManager.sceneLoaded += OnSceneLoaded;
+        SceneManager.sceneUnloaded += OnSceneUnloaded;
     }
     
     private void OnDisable()
     {
         // Unsubscribe from scene loaded events
         SceneManager.sceneLoaded -= OnSceneLoaded;
+        SceneManager.sceneUnloaded -= OnSceneUnloaded;
+    }
+
+    /// <summary>
+    /// Called whenever a scene is unloaded - ensures the cached save data is updated with the latest runtime state
+    /// before any new scene loads and attempts to restore from cache
+    /// </summary>
+    private void OnSceneUnloaded(Scene scene)
+    {
+        if (!_isNewGame && GameManager.Instance != null && LeagueController.Instance != null)
+        {
+            UpdateCachedSaveData();
+        }
     }
     
     /// <summary>
@@ -655,11 +669,24 @@ public class SaveSystem : MonoBehaviour
     /// </summary>
     public void UpdateCachedSaveData()
     {
-        if (_lastSaveData != null)
+        try
         {
-            SaveData updatedData = CreateSaveData();
-            _lastSaveData = updatedData;
-            Debug.Log($"[UpdateCachedSaveData] Cached save data updated with current game state");
+            if (GameManager.Instance != null && LeagueController.Instance != null)
+            {
+                SaveData updatedData = CreateSaveData();
+                _lastSaveData = updatedData;
+                Debug.Log($"[UpdateCachedSaveData] Cached save data updated with current game state");
+            }
+            else if (_lastSaveData != null)
+            {
+                SaveData updatedData = CreateSaveData();
+                _lastSaveData = updatedData;
+                Debug.Log($"[UpdateCachedSaveData] Cached save data updated with current game state");
+            }
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"[UpdateCachedSaveData] Failed to update cached save data: {e.Message}");
         }
     }
 
