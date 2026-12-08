@@ -4,6 +4,7 @@ using UnityEngine.UI;
 using TMPro;
 using Unity.VisualScripting;
 using UnityEngine.Rendering;
+using System;
 
 namespace MiniGames.LabourBuildingMinigame
 {
@@ -24,6 +25,10 @@ namespace MiniGames.LabourBuildingMinigame
         private bool BL1 = false;
         private bool BL2 = false;
         private bool BL3 = false;
+
+        public TextMeshProUGUI BL1Text;
+        public TextMeshProUGUI BL2Text;
+        public TextMeshProUGUI BL3Text;
 
         private int randomblock;
         private int randomitem;
@@ -61,10 +66,35 @@ namespace MiniGames.LabourBuildingMinigame
                 EndGame();
             }
 
-            if (timer % 5 == 0)
+            if (timer % 10 == 0)
             {
-                randomblock = Random.Range(1, 4);
-                randomitem = Random.Range(1, 3);
+                randomblock = UnityEngine.Random.Range(1, 4);
+                randomitem = UnityEngine.Random.Range(1, 3);
+            }
+
+            if (randomblock == 1)
+            {
+                if (randomitem == 1)
+                    BL1Text.text = "Block";
+                if (randomitem == 2)
+                    BL1Text.text = "Mortar";
+                BL1 = true;
+            }
+            if (randomblock == 2)
+            {
+                if (randomitem == 1)
+                    BL2Text.text = "Block";
+                if (randomitem == 2)
+                    BL2Text.text = "Mortar";
+                BL2 = true;
+            }
+            if (randomblock == 3)
+            {
+                if (randomitem == 1)
+                    BL3Text.text = "Block";
+                if (randomitem == 2)
+                    BL3Text.text = "Mortar";
+                BL3 = true;
             }
         }
 

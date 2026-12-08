@@ -30,6 +30,8 @@ public class PlayerObject : MonoBehaviour
     public int mortar;
     public int maxinventory = 2;
 
+    public TextMeshProUGUI inventory;
+
     [SerializeField] LabourerAudio labourerAudio;
 
     // Start is called once before the first execution of Update after the MonoBehaviour is created
@@ -111,12 +113,14 @@ public class PlayerObject : MonoBehaviour
             {
                 isBlock = true;
                 blocks = maxinventory;
+                inventory.text = "Blocks";
             }
 
             if (other.name.Contains("Mortar"))
             {
                 isMortar = true;
                 mortar = maxinventory;
+                inventory.text = "Mortar";
             }
         }
 
@@ -124,6 +128,7 @@ public class PlayerObject : MonoBehaviour
         {
             blocks--;
             mortar--;
+            inventory.text = "Empty";
             if (blocks <= 0)
             {
                 isBlock = false;
