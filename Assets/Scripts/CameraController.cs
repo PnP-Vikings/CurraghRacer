@@ -41,6 +41,8 @@ public class CameraController : MonoBehaviour
             return;
          }
       
+         if(!this.gameObject.activeSelf)
+            return;
          
          if (isMiniGame)
          {

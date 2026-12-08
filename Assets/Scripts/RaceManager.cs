@@ -128,6 +128,8 @@ public class RaceManager : MonoBehaviour
         {
             SpawnShips();
             Debug.Log("Spawning In Ships on New Scene");
+            
+            isRaceStarted = true;
         }
         else
         {
@@ -141,6 +143,11 @@ public class RaceManager : MonoBehaviour
     public void SpawnShips()
     {
         if (!GameManager.Instance.GetGameStarted()) return;
+
+        if (!isRaceDay && onlySpawnPlayerShipForPractice && ships.Count >= 1)
+        {
+            return;
+        }
         
         // If ShipStartLocations hasn't initialized yet, wait for it
         if (ShipStartLocations.Instance == null)
@@ -686,7 +693,7 @@ public class RaceManager : MonoBehaviour
     {
         var wait = new WaitForSeconds(.02f); // Instantiate once outside the loop
        
-        while (!RaceFinished())
+        while (!RaceFinished() )
         {
             yield return wait;
             CalculateShipPositions();
@@ -695,7 +702,7 @@ public class RaceManager : MonoBehaviour
     
     public void CalculateShipPositions()
     {
-        if (finishLineTransform == null)
+        if (finishLineTransform == null )
         {
             Debug.LogWarning("Finish line transform not set - attempting to find by tag");
             finishLineTransform = GameObject.FindGameObjectWithTag("Finish")?.transform;
@@ -811,13 +818,16 @@ public class RaceManager : MonoBehaviour
             
             Transform cameraStartPosition = GameManager.Instance.GetCameraStartPosition();
             
-            mainCamera.transform.position = cameraStartPosition.position;
-            mainCamera.transform.rotation = cameraStartPosition.rotation;
+            if (cameraStartPosition != null && mainCamera != null && mainCamera.gameObject.activeSelf)
+            {
+                mainCamera.transform.position = cameraStartPosition.position;
+                mainCamera.transform.rotation = cameraStartPosition.rotation;
+            }
 
             // Record race results in League system
             RecordRaceResults();
 
-            if (PlayerManager.Instance != null)
+            /*if (PlayerManager.Instance != null)
             {
                 if (isRaceDay)
                 {
@@ -831,7 +841,7 @@ public class RaceManager : MonoBehaviour
             else
             {
                 Debug.LogWarning("PlayerManager.Instance is null - cannot modify player energy");
-            }
+            }*/
 
 
             if (RaceMovementPositions[0].isPlayerShip)
@@ -981,9 +991,11 @@ public class RaceManager : MonoBehaviour
         ships.Clear();
         isRaceStarted = false;
         loadedRaceScene = false; // Reset flag when ending
-        
-        mainCamera.transform.position = GameManager.Instance.cameraStartPosition.position;
-        mainCamera.transform.rotation = GameManager.Instance.cameraStartPosition.rotation;
+        if(mainCamera != null && mainCamera.gameObject.activeSelf)
+        {
+            mainCamera.transform.position = GameManager.Instance.cameraStartPosition.position;
+            mainCamera.transform.rotation = GameManager.Instance.cameraStartPosition.rotation;
+        }
         
         Debug.Log("[EndRace] Loading main scene - team stats should be saved to disk");
         SceneManager.LoadScene(GameManager.Instance.mainSceneName);
