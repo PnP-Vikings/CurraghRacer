@@ -8,6 +8,7 @@ using UnityEngine.InputSystem;
 using System.Collections;
 using UnityEngine.UIElements;
 using static System.Runtime.CompilerServices.RuntimeHelpers;
+using MiniGames.BalingSilageMinigame;
 
 public class PlayerObject : MonoBehaviour
 {
@@ -22,6 +23,15 @@ public class PlayerObject : MonoBehaviour
     public float playerSpeed = 10f;
     public float rotationSpeed = 3f;
     private CharacterController characterController;
+
+    public bool isBlock = false;
+    public bool isMortar = false;
+    public int blocks;
+    public int mortar;
+    public int maxinventory = 2;
+
+    public TextMeshProUGUI inventory;
+
     [SerializeField] LabourerAudio labourerAudio;
 
     // Start is called once before the first execution of Update after the MonoBehaviour is created
@@ -92,6 +102,41 @@ public class PlayerObject : MonoBehaviour
             }
 
             yield return null;
+        }
+    }
+
+    void OnTriggerEnter(Collider other)
+    {
+        if (isBlock == false && isMortar == false)
+        {
+            if (other.name.Contains("Blocks"))
+            {
+                isBlock = true;
+                blocks = maxinventory;
+                inventory.text = "Blocks";
+            }
+
+            if (other.name.Contains("Mortar"))
+            {
+                isMortar = true;
+                mortar = maxinventory;
+                inventory.text = "Mortar";
+            }
+        }
+
+        if (other.name.Contains("BlockLayer"))
+        {
+            blocks--;
+            mortar--;
+            inventory.text = "Empty";
+            if (blocks <= 0)
+            {
+                isBlock = false;
+            }
+            if (mortar <= 0)
+            {
+                isMortar = false;
+            }
         }
     }
 }
