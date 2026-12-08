@@ -176,8 +176,8 @@
                                 "show team member stat loses"
                             ],
                             "checklistStates": [
-                                false,
-                                false,
+                                true,
+                                true,
                                 false,
                                 false,
                                 false
@@ -201,44 +201,6 @@
                             "createdBy": "Vitor Barbosa",
                             "lastModifiedBy": "Vitor Barbosa",
                             "lastModifiedDate": "2026-11-12 23:18"
-                        },
-                        {
-                            "id": "ed0e2fe1-f861-4d70-9a48-50537a6bf54c",
-                            "title": "Add Camera to end of race ",
-                            "description": "A close up facing the players in the boats",
-                            "category": "Gameplay",
-                            "colorLabel": 1,
-                            "priority": 0,
-                            "createdDate": "2026-11-24 20:56",
-                            "dueDate": "",
-                            "archived": false,
-                            "checklistItems": [
-                                "Add Camera",
-                                "Make switch when they cross the line",
-                                "Match Angle below"
-                            ],
-                            "checklistStates": [
-                                false,
-                                false,
-                                false
-                            ],
-                            "checklistLinkedCardIds": [
-                                "",
-                                "",
-                                ""
-                            ],
-                            "linkedAssetGuids": [],
-                            "linkedSceneObjects": [],
-                            "linkedItems": [],
-                            "imagePath": "Assets/Plugins/AwesomeTaskManager/Editor/AttachedImages/pasted_20261124_210028.png",
-                            "showChecklist": true,
-                            "completed": false,
-                            "assigneeIds": [],
-                            "taskNumber": 74,
-                            "taskCode": "ATM-74",
-                            "createdBy": "Vitor Barbosa",
-                            "lastModifiedBy": "Vitor Barbosa",
-                            "lastModifiedDate": "2026-11-24 21:00"
                         },
                         {
                             "id": "2b7e9c3e-2213-46ae-8c68-f1ed8d1a6671",
@@ -279,6 +241,128 @@
                             "createdBy": "Vitor Barbosa",
                             "lastModifiedBy": "Vitor Barbosa",
                             "lastModifiedDate": "2026-11-12 23:18"
+                        },
+                        {
+                            "id": "c4c8f679-4b82-40f5-a005-155d832cf805",
+                            "title": "Update Aertel",
+                            "description": "Add Upcoming Hoilday,\nAdd Countdown to travel date",
+                            "category": "Gameplay",
+                            "colorLabel": 1,
+                            "priority": 0,
+                            "createdDate": "2026-12-08 20:47",
+                            "dueDate": "",
+                            "archived": false,
+                            "checklistItems": [
+                                "Add Upcoming Hoilday",
+                                "Add Countdown",
+                                "Add in helper functions"
+                            ],
+                            "checklistStates": [
+                                false,
+                                false,
+                                false
+                            ],
+                            "checklistLinkedCardIds": [
+                                "",
+                                "",
+                                ""
+                            ],
+                            "linkedAssetGuids": [],
+                            "linkedSceneObjects": [],
+                            "linkedItems": [],
+                            "imagePath": "",
+                            "showChecklist": true,
+                            "completed": false,
+                            "assigneeIds": [],
+                            "taskNumber": 75,
+                            "taskCode": "ATM-75",
+                            "createdBy": "Vitor Barbosa",
+                            "lastModifiedBy": "Vitor Barbosa",
+                            "lastModifiedDate": "2026-12-08 20:50"
+                        },
+                        {
+                            "id": "05eab3da-a357-4607-95b0-a3cfee99b4c3",
+                            "title": "Work on calendar ",
+                            "description": "Do some cleanup on how the calendar works ",
+                            "category": "Gameplay",
+                            "colorLabel": 1,
+                            "priority": 0,
+                            "createdDate": "2026-12-08 20:49",
+                            "dueDate": "",
+                            "archived": false,
+                            "checklistItems": [
+                                "fix tooltip not showing for every calendar date",
+                                "fix issue with race details not saving into the file and being restored"
+                            ],
+                            "checklistStates": [
+                                false,
+                                false
+                            ],
+                            "checklistLinkedCardIds": [
+                                "",
+                                ""
+                            ],
+                            "linkedAssetGuids": [],
+                            "linkedSceneObjects": [],
+                            "linkedItems": [],
+                            "imagePath": "",
+                            "showChecklist": true,
+                            "completed": false,
+                            "assigneeIds": [],
+                            "taskNumber": 76,
+                            "taskCode": "ATM-76",
+                            "createdBy": "Vitor Barbosa",
+                            "lastModifiedBy": "Vitor Barbosa",
+                            "lastModifiedDate": "2026-12-08 20:50"
+                        },
+                        {
+                            "id": "cb182da6-209f-4705-bc96-3ad1ecb0d539",
+                            "title": "Fix Completed Calendar after reloading save",
+                            "description": "Fix Completed Calendar after reloading save",
+                            "category": "Gameplay",
+                            "colorLabel": 1,
+                            "priority": 0,
+                            "createdDate": "2026-09-17 19:30",
+                            "dueDate": "2027-01-08",
+                            "archived": false,
+                            "checklistItems": [
+                                "fix mistmatch on calendarevents object",
+                                "read in saved details"
+                            ],
+                            "checklistStates": [
+                                false,
+                                false
+                            ],
+                            "checklistLinkedCardIds": [
+                                "",
+                                ""
+                            ],
+                            "linkedAssetGuids": [],
+                            "linkedSceneObjects": [],
+                            "linkedItems": [
+                                {
+                                    "isSceneObject": false,
+                                    "isNote": false,
+                                    "isUrl": false,
+                                    "guid": "454b31a26fe91c0479401781f8a35026",
+                                    "sceneObject": {
+                                        "scenePath": "",
+                                        "globalObjectId": "",
+                                        "name": ""
+                                    },
+                                    "url": "",
+                                    "displayName": ""
+                                }
+                            ],
+                            "imagePath": "",
+                            "showChecklist": true,
+                            "completed": false,
+                            "assigneeIds": [],
+                            "taskNumber": 8,
+                            "taskCode": "ATM-8",
+                            "createdBy": "Vitor Barbosa",
+                            "lastModifiedBy": "Vitor Barbosa",
+                            "lastModifiedDate": "2026-12-08 19:01"
                         },
                         {
                             "id": "067df00a-a94c-436d-842a-e718edfb5688",
@@ -351,55 +435,6 @@
                             "lastModifiedDate": "2026-11-12 23:18"
                         },
                         {
-                            "id": "cb182da6-209f-4705-bc96-3ad1ecb0d539",
-                            "title": "Fix Completed Calendar after reloading save",
-                            "description": "Fix Completed Calendar after reloading save",
-                            "category": "Gameplay",
-                            "colorLabel": 1,
-                            "priority": 0,
-                            "createdDate": "2026-09-17 19:30",
-                            "dueDate": "2026-10-01",
-                            "archived": false,
-                            "checklistItems": [
-                                "fix mistmatch on calendarevents object",
-                                "read in saved details"
-                            ],
-                            "checklistStates": [
-                                false,
-                                false
-                            ],
-                            "checklistLinkedCardIds": [
-                                "",
-                                ""
-                            ],
-                            "linkedAssetGuids": [],
-                            "linkedSceneObjects": [],
-                            "linkedItems": [
-                                {
-                                    "isSceneObject": false,
-                                    "isNote": false,
-                                    "isUrl": false,
-                                    "guid": "454b31a26fe91c0479401781f8a35026",
-                                    "sceneObject": {
-                                        "scenePath": "",
-                                        "globalObjectId": "",
-                                        "name": ""
-                                    },
-                                    "url": "",
-                                    "displayName": ""
-                                }
-                            ],
-                            "imagePath": "",
-                            "showChecklist": true,
-                            "completed": false,
-                            "assigneeIds": [],
-                            "taskNumber": 8,
-                            "taskCode": "ATM-8",
-                            "createdBy": "Vitor Barbosa",
-                            "lastModifiedBy": "Vitor Barbosa",
-                            "lastModifiedDate": "2026-11-12 23:18"
-                        },
-                        {
                             "id": "e68d4faf-1c54-4d9c-ac67-591d7425a7cd",
                             "title": "Add 90 day idea ",
                             "description": "Add a x from 90 days from the start and process the player run at 90 days\t\n\nDepending on how much player\nhas at the end that is the animation they will get ",
@@ -407,7 +442,7 @@
                             "colorLabel": 1,
                             "priority": 0,
                             "createdDate": "2026-06-03 22:56",
-                            "dueDate": "2026-09-24",
+                            "dueDate": "2027-01-08",
                             "archived": false,
                             "checklistItems": [
                                 "Add Calendar event",
@@ -437,7 +472,7 @@
                             "taskCode": "ATM-9",
                             "createdBy": "Vitor Barbosa",
                             "lastModifiedBy": "Vitor Barbosa",
-                            "lastModifiedDate": "2026-11-12 23:18"
+                            "lastModifiedDate": "2026-12-08 19:01"
                         }
                     ]
                 },
@@ -1820,6 +1855,44 @@
                             "createdBy": "Vitor Barbosa",
                             "lastModifiedBy": "Vitor Barbosa",
                             "lastModifiedDate": "2026-11-12 23:18"
+                        },
+                        {
+                            "id": "ed0e2fe1-f861-4d70-9a48-50537a6bf54c",
+                            "title": "Add Camera to end of race ",
+                            "description": "A close up facing the players in the boats",
+                            "category": "Gameplay",
+                            "colorLabel": 1,
+                            "priority": 0,
+                            "createdDate": "2026-11-24 20:56",
+                            "dueDate": "",
+                            "archived": false,
+                            "checklistItems": [
+                                "Add Camera",
+                                "Make switch when they cross the line",
+                                "Match Angle below"
+                            ],
+                            "checklistStates": [
+                                true,
+                                true,
+                                true
+                            ],
+                            "checklistLinkedCardIds": [
+                                "",
+                                "",
+                                ""
+                            ],
+                            "linkedAssetGuids": [],
+                            "linkedSceneObjects": [],
+                            "linkedItems": [],
+                            "imagePath": "Assets/Plugins/AwesomeTaskManager/Editor/AttachedImages/pasted_20261124_210028.png",
+                            "showChecklist": true,
+                            "completed": true,
+                            "assigneeIds": [],
+                            "taskNumber": 74,
+                            "taskCode": "ATM-74",
+                            "createdBy": "Vitor Barbosa",
+                            "lastModifiedBy": "Vitor Barbosa",
+                            "lastModifiedDate": "2026-11-24 21:00"
                         }
                     ]
                 },
@@ -3262,6 +3335,6 @@
         }
     ],
     "taskPrefix": "ATM",
-    "nextTaskNumber": 75,
+    "nextTaskNumber": 77,
     "lastBoardIndex": 0
 }

@@ -945,14 +945,20 @@ namespace AwesomeTaskManager.UI
             hoverTex ??= normalTex;
             activeTex ??= hoverTex;
 
-            style.normal.background = normalTex;
-            style.hover.background = hoverTex;
-            style.active.background = activeTex;
-            style.focused.background = normalTex;
-            style.onNormal.background = normalTex;
-            style.onHover.background = hoverTex;
-            style.onActive.background = activeTex;
-            style.onFocused.background = normalTex;
+            SetStateBackground(style.normal, normalTex);
+            SetStateBackground(style.hover, hoverTex);
+            SetStateBackground(style.active, activeTex);
+            SetStateBackground(style.focused, normalTex);
+            SetStateBackground(style.onNormal, normalTex);
+            SetStateBackground(style.onHover, hoverTex);
+            SetStateBackground(style.onActive, activeTex);
+            SetStateBackground(style.onFocused, normalTex);
+        }
+
+        private static void SetStateBackground(GUIStyleState state, Texture2D texture)
+        {
+            state.scaledBackgrounds = Array.Empty<Texture2D>();
+            state.background = texture;
         }
 
         public static void SetAllStateTextColors(GUIStyle style, Color normalColor, Color? hoverColor = null, Color? activeColor = null)
@@ -1313,8 +1319,9 @@ namespace AwesomeTaskManager.UI
                     };
                     SetAllStateTextures(_noteTextArea, GetColorTex(NoteInputBg));
                     SetAllStateTextColors(_noteTextArea, NoteInputText);
-                    var consolas = Font.CreateDynamicFontFromOSFont("Consolas", 13);
-                    if (consolas != null) _noteTextArea.font = consolas;
+                    string fontName = Application.platform == RuntimePlatform.OSXEditor ? "Menlo" : "Consolas";
+                    var monospace = Font.CreateDynamicFontFromOSFont(fontName, 13);
+                    if (monospace != null) _noteTextArea.font = monospace;
                 }
                 return _noteTextArea;
             }

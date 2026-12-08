@@ -702,6 +702,9 @@ public class RaceManager : MonoBehaviour
     
     public void CalculateShipPositions()
     {
+        if(hasPlayerCompletedRace)
+            return;
+        
         if (finishLineTransform == null )
         {
             Debug.LogWarning("Finish line transform not set - attempting to find by tag");
@@ -755,6 +758,7 @@ public class RaceManager : MonoBehaviour
 
         if (ship.isPlayerShip)
         {
+            hasPlayerCompletedRace = true;
             foreach(GameObject shipGO in ships)
             {
                 ShipMovement shipMovement = shipGO.GetComponent<ShipMovement>();

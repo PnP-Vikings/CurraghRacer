@@ -707,6 +707,17 @@ public class TimeManager : MonoBehaviour
         AdjustTimeOfDay(timeCostForRaces);
     }
     
+    public int GetDaysUntilNextRace()
+    {
+       int daysTillNextRace = 0;
+       if (calendarEvents != null)
+       {
+           daysTillNextRace = calendarEvents.GetDaysUntilNextRace(GetCurrentDate());
+       }
+       Debug.Log("Days until next race: " + daysTillNextRace);
+       return daysTillNextRace;
+    }
+    
     /// <summary>
     /// Alternative method using current date as start date
     /// </summary>

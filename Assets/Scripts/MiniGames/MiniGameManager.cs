@@ -421,11 +421,7 @@ namespace MiniGames
                 else if( currentGame.category == ActivityCategory.Training)
                 {
                     
-                    // For training activities, deduct energy cost here
-                    if (PlayerManager.Instance != null)
-                    {
-                        PlayerManager.Instance.ModifyPlayerEnergy(-currentGame.energyCost);
-                    }
+                   
                     if(selectedTeamMember != null )
                     {
                         // Update time via GameManager
@@ -467,12 +463,7 @@ namespace MiniGames
                 }
                 else if( currentGame.category == ActivityCategory.Training)
                 {
-                    
-                    // For training activities, deduct energy cost here
-                    if (PlayerManager.Instance != null)
-                    {
-                        PlayerManager.Instance.ModifyPlayerEnergy(-currentGame.energyCost);
-                    }
+                  
                     if(selectedTeamMember != null )
                     {
                         // Update time via GameManager
