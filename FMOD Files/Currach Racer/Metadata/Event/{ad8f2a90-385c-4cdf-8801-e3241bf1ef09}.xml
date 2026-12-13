@@ -2,7 +2,7 @@
 <objects serializationModel="Studio.02.02.00">
 	<object class="Event" id="{ad8f2a90-385c-4cdf-8801-e3241bf1ef09}">
 		<property name="name">
-			<value>Footsteps On Rubble</value>
+			<value>Footsteps On Rubble 2D</value>
 		</property>
 		<property name="outputFormat">
 			<value>1</value>

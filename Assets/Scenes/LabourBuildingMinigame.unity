@@ -1953,6 +1953,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e78aa1e7ad5eba44b84164ad0ceadea8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::LabourerAudio
+  playerObject: {fileID: 167237546}
 --- !u!1 &1220015303
 GameObject:
   m_ObjectHideFlags: 0
