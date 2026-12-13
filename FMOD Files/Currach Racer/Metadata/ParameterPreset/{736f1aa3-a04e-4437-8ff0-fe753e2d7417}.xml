@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<objects serializationModel="Studio.02.02.00">
+	<object class="ParameterPreset" id="{736f1aa3-a04e-4437-8ff0-fe753e2d7417}">
+		<property name="name">
+			<value>Labourer Footsteps Volume</value>
+		</property>
+		<relationship name="folder">
+			<destination>{67caeeba-86eb-4276-93c7-e2d14c346673}</destination>
+		</relationship>
+		<relationship name="parameter">
+			<destination>{18708110-0a00-4104-96eb-c5dda434c0a0}</destination>
+		</relationship>
+	</object>
+	<object class="GameParameter" id="{18708110-0a00-4104-96eb-c5dda434c0a0}">
+		<property name="initialValue">
+			<value>0</value>
+		</property>
+	</object>
+</objects>

@@ -486,6 +486,7 @@ GameObject:
   - component: {fileID: 167237551}
   - component: {fileID: 167237552}
   - component: {fileID: 167237553}
+  - component: {fileID: 167237554}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -628,7 +629,8 @@ MonoBehaviour:
   mortar: 0
   maxinventory: 2
   inventory: {fileID: 308623545}
-  labourerAudio: {fileID: 1193064388}
+  labourerAudio: {fileID: 1193064389}
+  isMoving: 0
 --- !u!143 &167237552
 CharacterController:
   m_ObjectHideFlags: 0
@@ -681,6 +683,37 @@ Rigidbody:
   m_Interpolate: 0
   m_Constraints: 0
   m_CollisionDetection: 0
+--- !u!114 &167237554
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 167237546}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9a6610d2e704f1648819acc8d7460285, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: FMODUnity::FMODUnity.StudioEventEmitter
+  CollisionTag: 
+  EventReference:
+    Guid:
+      Data1: -889612855
+      Data2: 1340977300
+      Data3: -397651299
+      Data4: 641224302
+    Path: event:/Construction Site/Footsteps On Rubble 3D
+  Event: 
+  EventPlayTrigger: 1
+  EventStopTrigger: 2
+  AllowFadeout: 1
+  TriggerOnce: 0
+  Preload: 0
+  NonRigidbodyVelocity: 0
+  Params: []
+  OverrideAttenuation: 0
+  OverrideMinDistance: 1
+  OverrideMaxDistance: 40
 --- !u!1 &182320771
 GameObject:
   m_ObjectHideFlags: 0
@@ -1887,7 +1920,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1193064387}
   - component: {fileID: 1193064386}
-  - component: {fileID: 1193064388}
+  - component: {fileID: 1193064389}
   m_Layer: 0
   m_Name: ConstructionSiteAudio
   m_TagString: Untagged
@@ -1941,7 +1974,7 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1193064388
+--- !u!114 &1193064389
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -1953,7 +1986,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e78aa1e7ad5eba44b84164ad0ceadea8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::LabourerAudio
-  playerObject: {fileID: 167237546}
+  labourerFootsteps: {fileID: 167237554}
+  playerObject: {fileID: 167237551}
 --- !u!1 &1220015303
 GameObject:
   m_ObjectHideFlags: 0
