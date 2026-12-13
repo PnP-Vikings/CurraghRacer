@@ -97,7 +97,7 @@ public class PlayerObject : MonoBehaviour
 
             if (labourerAudio != null)
             {
-                Debug.Log("labourerAudio found - AudioDebug");
+                //Debug.Log("labourerAudio found - AudioDebug");
                 labourerAudio.LabourerFootsteps();
             }
 
