@@ -629,8 +629,8 @@ MonoBehaviour:
   mortar: 0
   maxinventory: 2
   inventory: {fileID: 308623545}
-  labourerAudio: {fileID: 1193064389}
   isMoving: 0
+  labourerAudio: {fileID: 1193064388}
 --- !u!143 &167237552
 CharacterController:
   m_ObjectHideFlags: 0
@@ -1920,7 +1920,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1193064387}
   - component: {fileID: 1193064386}
-  - component: {fileID: 1193064389}
+  - component: {fileID: 1193064388}
   m_Layer: 0
   m_Name: ConstructionSiteAudio
   m_TagString: Untagged
@@ -1974,7 +1974,7 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1193064389
+--- !u!114 &1193064388
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}

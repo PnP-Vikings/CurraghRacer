@@ -33,6 +33,7 @@ public class PlayerObject : MonoBehaviour
     public TextMeshProUGUI inventory;
 
     public bool isMoving = false; // Needed for Labourer audio script
+    [SerializeField] LabourerAudio labourerAudio;
 
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
@@ -126,6 +127,12 @@ public class PlayerObject : MonoBehaviour
             if (mortar <= 0)
             {
                 isMortar = false;
+            }
+
+                // Play block drop sound //
+            if(labourerAudio != null)
+            {
+                labourerAudio.blockDrop.start();
             }
         }
     }
