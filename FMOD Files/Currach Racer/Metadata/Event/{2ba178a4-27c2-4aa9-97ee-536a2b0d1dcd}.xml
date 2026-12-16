@@ -2,7 +2,7 @@
 <objects serializationModel="Studio.02.02.00">
 	<object class="Event" id="{2ba178a4-27c2-4aa9-97ee-536a2b0d1dcd}">
 		<property name="name">
-			<value>Brick Drop</value>
+			<value>Block Drop</value>
 		</property>
 		<property name="outputFormat">
 			<value>1</value>
@@ -99,6 +99,9 @@
 		</relationship>
 	</object>
 	<object class="EventMixerGroup" id="{07499648-5d54-40d0-b336-5018570488e3}">
+		<property name="volume">
+			<value>-8</value>
+		</property>
 		<property name="name">
 			<value>Audio 1</value>
 		</property>
