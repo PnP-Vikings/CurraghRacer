@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -15,7 +16,7 @@ namespace AwesomeTaskManager.Next
     /// to invoke ATM Next MCP tools without being directly connected to the Unity MCP server.
     /// 
     /// Usage: Write a JSON file to ProjectSettings/AwesomeTaskManager/external_command.json
-    /// Format: { "tool": "atm_create_task", "parameters": { "Board": "Active Board", "Title": "Hello from Rider" } }
+    /// Format: one command object or { "commands": [ command, ... ], "stopOnError": false }
     /// Result will be written to ProjectSettings/AwesomeTaskManager/external_result.json
     /// </summary>
     [InitializeOnLoad]
@@ -27,6 +28,20 @@ namespace AwesomeTaskManager.Next
         private static string _resultPath;
         private static string _tempCommandPath;
         private static string _tempResultPath;
+        private static readonly Dictionary<string, IdleCommandFileCacheEntry> IdleCommandFileCache =
+            new Dictionary<string, IdleCommandFileCacheEntry>();
+
+        private sealed class IdleCommandFileCacheEntry
+        {
+            public long Length { get; }
+            public DateTime LastWriteTimeUtc { get; }
+
+            public IdleCommandFileCacheEntry(long length, DateTime lastWriteTimeUtc)
+            {
+                Length = length;
+                LastWriteTimeUtc = lastWriteTimeUtc;
+            }
+        }
 
         static ATMNextCommandBridge()
         {
@@ -56,14 +71,81 @@ namespace AwesomeTaskManager.Next
                 return;
             }
             
-            if (File.Exists(_commandPath))
+            if (HasPendingCommand(_commandPath))
             {
                 ProcessCommand(_commandPath, _resultPath);
             }
-            else if (File.Exists(_tempCommandPath))
+            else if (HasPendingCommand(_tempCommandPath))
             {
                 ProcessCommand(_tempCommandPath, _tempResultPath);
             }
+        }
+
+        private static bool HasPendingCommand(string commandPath)
+        {
+            if (string.IsNullOrEmpty(commandPath) || !File.Exists(commandPath))
+            {
+                if (!string.IsNullOrEmpty(commandPath)) IdleCommandFileCache.Remove(commandPath);
+                return false;
+            }
+
+            try
+            {
+                var fileInfo = new FileInfo(commandPath);
+                if (fileInfo.Length == 0)
+                {
+                    IdleCommandFileCache.Remove(commandPath);
+                    return false;
+                }
+
+                if (IdleCommandFileCache.TryGetValue(commandPath, out var cached) &&
+                    cached.Length == fileInfo.Length && cached.LastWriteTimeUtc == fileInfo.LastWriteTimeUtc)
+                {
+                    return false;
+                }
+
+                long lengthBeforeRead = fileInfo.Length;
+                DateTime lastWriteTimeBeforeRead = fileInfo.LastWriteTimeUtc;
+                string content;
+                using (var fs = new FileStream(commandPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (var sr = new StreamReader(fs))
+                {
+                    content = sr.ReadToEnd();
+                }
+
+                fileInfo.Refresh();
+                if (fileInfo.Length != lengthBeforeRead || fileInfo.LastWriteTimeUtc != lastWriteTimeBeforeRead)
+                {
+                    IdleCommandFileCache.Remove(commandPath);
+                    return true;
+                }
+
+                if (!IsIdleContent(content))
+                {
+                    IdleCommandFileCache.Remove(commandPath);
+                    return true;
+                }
+
+                if (fileInfo.Length <= 16)
+                {
+                    IdleCommandFileCache[commandPath] = new IdleCommandFileCacheEntry(fileInfo.Length, fileInfo.LastWriteTimeUtc);
+                }
+                else
+                {
+                    IdleCommandFileCache.Remove(commandPath);
+                }
+
+                return false;
+            }
+            catch (IOException)
+            {
+                return true;
+            }
+        }
+
+        private static bool IsIdleContent(string content)
+        {
+            return string.IsNullOrWhiteSpace(content) || string.Equals(content.Trim(), "{}", StringComparison.Ordinal);
         }
 
         public static void ProcessCommand(string commandPath = null, string resultPath = null)
@@ -82,7 +164,11 @@ namespace AwesomeTaskManager.Next
                     {
                         json = sr.ReadToEnd();
                     }
-                    File.Delete(commandPath);
+
+                    if (IsIdleContent(json)) return;
+
+                    IdleCommandFileCache.Remove(commandPath);
+                    File.WriteAllText(commandPath, string.Empty);
                     break;
                 }
                 catch (IOException)
@@ -96,7 +182,7 @@ namespace AwesomeTaskManager.Next
                 }
             }
 
-            if (string.IsNullOrWhiteSpace(json)) return;
+            if (IsIdleContent(json)) return;
 
             // Clear any old result file before executing so caller never reads stale data
             try
@@ -142,7 +228,7 @@ namespace AwesomeTaskManager.Next
         }
 
         /// <summary>
-        /// Directly executes a JSON command string and returns the result object.
+        /// Directly executes a JSON command or sequential command batch and returns its result.
         /// </summary>
         public static object ExecuteCommand(string json)
         {
@@ -151,6 +237,30 @@ namespace AwesomeTaskManager.Next
                 var command = JsonConvert.DeserializeObject<JObject>(json);
                 if (command == null) return new { success = false, message = "Empty command JSON." };
 
+                JProperty commandsProperty = command.Properties().FirstOrDefault(property =>
+                    string.Equals(property.Name, "commands", StringComparison.OrdinalIgnoreCase));
+                if (commandsProperty != null)
+                {
+                    if (!(commandsProperty.Value is JArray commands))
+                        return CreateBatchError("The 'commands' field must be an array.");
+
+                    JToken stopOnError = command.Properties().FirstOrDefault(property =>
+                        string.Equals(property.Name, "stopOnError", StringComparison.OrdinalIgnoreCase))?.Value;
+                    return ExecuteBatch(commands, stopOnError);
+                }
+
+                return ExecuteSingleCommand(command);
+            }
+            catch (Exception e)
+            {
+                return new { success = false, message = $"JSON parse error: {e.Message}" };
+            }
+        }
+
+        private static object ExecuteSingleCommand(JObject command)
+        {
+            try
+            {
                 string toolName = command["tool"]?.ToString();
                 JToken parameters = command["parameters"];
 
@@ -185,8 +295,104 @@ namespace AwesomeTaskManager.Next
             }
             catch (Exception e)
             {
-                return new { success = false, message = $"JSON parse error: {e.Message}" };
+                return new { success = false, message = $"Command execution error: {e.Message}" };
             }
+        }
+
+        private static JObject ExecuteBatch(JArray commands, JToken stopOnErrorToken)
+        {
+            if (commands.Count == 0)
+                return CreateBatchError("The 'commands' array must contain at least one command.");
+
+            if (commands.Count > 100)
+                return CreateBatchError("A command batch cannot contain more than 100 commands.");
+
+            bool stopOnError = false;
+            if (stopOnErrorToken != null)
+            {
+                if (stopOnErrorToken.Type != JTokenType.Boolean)
+                    return CreateBatchError("The 'stopOnError' field must be a boolean.");
+                stopOnError = stopOnErrorToken.Value<bool>();
+            }
+
+            for (int i = 0; i < commands.Count; i++)
+            {
+                if (!(commands[i] is JObject command))
+                    return CreateBatchError($"Command at index {i} must be a JSON object.");
+
+                if (command.Properties().Any(property => string.Equals(property.Name, "commands", StringComparison.OrdinalIgnoreCase)))
+                    return CreateBatchError($"Nested command batches are not supported (index {i}).");
+            }
+
+            var results = new JArray();
+            int executed = 0;
+            int failed = 0;
+            int skipped = 0;
+
+            for (int i = 0; i < commands.Count; i++)
+            {
+                var command = (JObject)commands[i];
+                string toolName = command["tool"]?.ToString();
+                object commandResult = ExecuteSingleCommand(command);
+                JToken resultToken = commandResult as JToken ??
+                                     (commandResult == null ? JValue.CreateNull() : JToken.FromObject(commandResult));
+                JToken successToken = (resultToken as JObject)?["success"];
+                bool succeeded = successToken == null || successToken.Type != JTokenType.Boolean || successToken.Value<bool>();
+
+                executed++;
+                if (!succeeded) failed++;
+
+                results.Add(new JObject
+                {
+                    ["index"] = i,
+                    ["tool"] = toolName,
+                    ["success"] = succeeded,
+                    ["result"] = resultToken
+                });
+
+                if (stopOnError && !succeeded)
+                {
+                    for (int skippedIndex = i + 1; skippedIndex < commands.Count; skippedIndex++)
+                    {
+                        string skippedTool = ((JObject)commands[skippedIndex])["tool"]?.ToString();
+                        results.Add(new JObject
+                        {
+                            ["index"] = skippedIndex,
+                            ["tool"] = skippedTool,
+                            ["success"] = false,
+                            ["skipped"] = true,
+                            ["result"] = new JObject
+                            {
+                                ["success"] = false,
+                                ["message"] = "Skipped because an earlier command failed and stopOnError is true."
+                            }
+                        });
+                        skipped++;
+                    }
+                    break;
+                }
+            }
+
+            return new JObject
+            {
+                ["success"] = failed == 0,
+                ["message"] = $"Batch completed: {executed} executed, {failed} failed, {skipped} skipped.",
+                ["executed"] = executed,
+                ["failed"] = failed,
+                ["results"] = results
+            };
+        }
+
+        private static JObject CreateBatchError(string message)
+        {
+            return new JObject
+            {
+                ["success"] = false,
+                ["message"] = message,
+                ["executed"] = 0,
+                ["failed"] = 1,
+                ["results"] = new JArray()
+            };
         }
 
         private static object ExecuteTool(string toolName, JToken parameters)

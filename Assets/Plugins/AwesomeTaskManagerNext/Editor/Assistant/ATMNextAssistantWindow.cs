@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using AwesomeTaskManager.Data;
 using AwesomeTaskManager.Editor;
 using AwesomeTaskManager.Next;
@@ -29,9 +30,35 @@ namespace AwesomeTaskManager.Next.UI
         private Tab _currentTab = Tab.Welcome;
         private Vector2 _scrollPos;
         private Vector2 _tabBarScrollPos;
+        private bool _tabBarOverflow;
         private Vector2 _agentSetupScroll;
         private string _toolSearchQuery = "";
         private SaveData _data;
+        private SaveData _cardSnapshotData;
+        private double _cardSnapshotTime;
+        private bool _cardSnapshotInvalidated = true;
+        private List<TaskCard> _snapshotCards;
+        private string[] _snapshotCardTitles;
+        private Dictionary<string, TaskCard> _snapshotCardsById;
+        private readonly Dictionary<string, Vector2> _textAreaScrolls = new Dictionary<string, Vector2>();
+        private readonly Dictionary<string, float> _textAreaWidths = new Dictionary<string, float>();
+        private readonly Dictionary<string, (int cursor, int selectIndex, string text)> _textAreaCursorStates = new Dictionary<string, (int cursor, int selectIndex, string text)>();
+        private static FieldInfo s_RecycledEditorField;
+        private static bool s_RecycledEditorFieldResolved;
+        private static readonly Dictionary<GUIStyle, GUIStyle> _wrappedStyles = new Dictionary<GUIStyle, GUIStyle>();
+        private static readonly Dictionary<GUIStyle, GUIStyle> _rightAlignedStyles = new Dictionary<GUIStyle, GUIStyle>();
+
+        private float ContentWidth
+        {
+            get
+            {
+                GUIStyle scrollbar = GUI.skin.verticalScrollbar;
+                float scrollbarWidth = scrollbar.fixedWidth > 0f ? scrollbar.fixedWidth : 15f;
+                return Mathf.Max(0f, position.width - scrollbarWidth - scrollbar.margin.horizontal - 16f);
+            }
+        }
+
+        private bool NarrowLayout => ContentWidth < 360f;
 
         private static readonly (string CategoryName, (string Name, string Description)[] Tools)[] _availableToolCatalog = new[]
         {
@@ -237,11 +264,25 @@ namespace AwesomeTaskManager.Next.UI
         public static void ShowWindow()
         {
             var window = GetWindow<ATMNextAssistantWindow>("ATM Next (AI)");
-            window.minSize = new Vector2(480, 520);
+            window.minSize = new Vector2(260, 320);
             window.Show();
         }
 
         private void OnGUI()
+        {
+            float originalLabelWidth = EditorGUIUtility.labelWidth;
+            EditorGUIUtility.labelWidth = Mathf.Clamp(ContentWidth * 0.38f, 80f, 150f);
+            try
+            {
+                DrawAssistantWindow();
+            }
+            finally
+            {
+                EditorGUIUtility.labelWidth = originalLabelWidth;
+            }
+        }
+
+        private void DrawAssistantWindow()
         {
             using var _scrollbarTheme = ThemedScrollbars.Begin();
             if (_data == null) LoadData();
@@ -254,7 +295,7 @@ namespace AwesomeTaskManager.Next.UI
             DrawHeader();
             DrawTabBar();
 
-            _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos);
+            _scrollPos = EditorGUILayout.BeginScrollView(_scrollPos, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUI.skin.scrollView);
             EditorGUILayout.Space(10);
 
             switch (_currentTab)
@@ -287,7 +328,7 @@ namespace AwesomeTaskManager.Next.UI
 
         private void DrawHeader()
         {
-            var headerRect = EditorGUILayout.BeginVertical(GUILayout.Height(56));
+            var headerRect = EditorGUILayout.BeginVertical(GUILayout.MinHeight(56));
             if (Event.current.type == EventType.Repaint)
             {
                 TBStyles.DrawGlassPanel(headerRect, TBStyles.TopBarBg, EditorGUIUtility.isProSkin ? new Color(1f, 1f, 1f, 0.08f) : new Color(1f, 1f, 1f, 0.35f), false);
@@ -306,8 +347,10 @@ namespace AwesomeTaskManager.Next.UI
             // Title and Subtitle
             EditorGUILayout.BeginVertical();
             GUILayout.Space(8);
-            ThemedTooltip.Label(new GUIContent("Awesome Task Manager Next", "Advanced AI-powered task management extension for Awesome Task Manager."), TBStyles.AssistantHeader);
-            GUILayout.Label("AI-Powered Kanban Boards, Smart Checklists & Markdown Notes", EditorStyles.miniLabel);
+            const string fullTitle = "Awesome Task Manager Next";
+            string title = ContentWidth > TBStyles.AssistantHeader.CalcSize(new GUIContent(fullTitle)).x + 54f ? fullTitle : "ATM Next";
+            ThemedTooltip.Label(new GUIContent(title, "Advanced AI-powered task management extension for Awesome Task Manager."), Wrap(TBStyles.AssistantHeader));
+            GUILayout.Label("AI-Powered Kanban Boards, Smart Checklists & Markdown Notes", Wrap(EditorStyles.wordWrappedMiniLabel));
             EditorGUILayout.EndVertical();
             
             EditorGUILayout.EndHorizontal();
@@ -317,63 +360,370 @@ namespace AwesomeTaskManager.Next.UI
 
         private void DrawTabBar()
         {
-            var tabScope = EditorGUILayout.BeginVertical(GUILayout.Height(32));
+            float tabBarHeight = TabBarHeight(_tabBarOverflow);
+            float tabBarContentWidth = 0f;
+            var tabScope = EditorGUILayout.BeginVertical(GUILayout.Height(tabBarHeight));
             if (Event.current.type == EventType.Repaint)
             {
                 TBStyles.DrawGlassPanel(tabScope, TBStyles.TopBarBg, EditorGUIUtility.isProSkin ? new Color(1f, 1f, 1f, 0.05f) : new Color(1f, 1f, 1f, 0.2f), false);
                 EditorGUI.DrawRect(new Rect(tabScope.x, tabScope.yMax - 1, tabScope.width, 1), EditorGUIUtility.isProSkin ? new Color(0f, 0f, 0f, 0.3f) : new Color(0f, 0f, 0f, 0.1f));
             }
 
-            _tabBarScrollPos = EditorGUILayout.BeginScrollView(_tabBarScrollPos, false, false, GUIStyle.none, GUIStyle.none, GUIStyle.none, GUILayout.Height(32));
-            using (new EditorGUILayout.HorizontalScope(GUILayout.ExpandWidth(true)))
+            using (var tabScroll = new EditorGUILayout.ScrollViewScope(_tabBarScrollPos, false, false, GUI.skin.horizontalScrollbar, GUIStyle.none, GUIStyle.none, GUILayout.Height(tabBarHeight)))
             {
-                GUILayout.Space(5);
-                if (ThemedTooltip.Button(new GUIContent("👋 Intro", "Overview of AI Assistant capabilities and how it integrates with your workflow."), _currentTab == Tab.Welcome ? TBStyles.TabActive : TBStyles.TabInactive, GUILayout.Height(26)))
+                _tabBarScrollPos = tabScroll.scrollPosition;
+                using (var tabRow = new EditorGUILayout.HorizontalScope(GUILayout.ExpandWidth(true)))
                 {
-                    _currentTab = Tab.Welcome;
-                    GUIUtility.ExitGUI();
+                    tabBarContentWidth = tabRow.rect.width;
+                    GUILayout.Space(5);
+                    if (ThemedTooltip.Button(new GUIContent("👋 Intro", "Overview of AI Assistant capabilities and how it integrates with your workflow."), _currentTab == Tab.Welcome ? TBStyles.TabActive : TBStyles.TabInactive, GUILayout.Height(26)))
+                    {
+                        SetCurrentTab(Tab.Welcome);
+                        GUIUtility.ExitGUI();
+                    }
+                    if (ThemedTooltip.Button(new GUIContent($"{TBStyles.BoardTabIcon} Generator", "Create new task cards manually or copy AI prompt templates to generate structured task lists."), _currentTab == Tab.TaskGenerator ? TBStyles.TabActive : TBStyles.TabInactive, GUILayout.Height(26)))
+                    {
+                        SetCurrentTab(Tab.TaskGenerator);
+                        GUIUtility.ExitGUI();
+                    }
+                    if (ThemedTooltip.Button(new GUIContent($"{TBStyles.ChildLinkIcon} Subtasks", "Break down large tasks into smaller subtasks, link cards into hierarchies, and manage checklists."), _currentTab == Tab.SubtaskBreakdown ? TBStyles.TabActive : TBStyles.TabInactive, GUILayout.Height(26)))
+                    {
+                        SetCurrentTab(Tab.SubtaskBreakdown);
+                        GUIUtility.ExitGUI();
+                    }
+                    if (ThemedTooltip.Button(new GUIContent($"{TBStyles.NotesTabIcon} Devlog", "Write devlogs, release notes, or architecture summaries. Use AI prompts to summarize your sprint."), _currentTab == Tab.DevlogWriter ? TBStyles.TabActive : TBStyles.TabInactive, GUILayout.Height(26)))
+                    {
+                        SetCurrentTab(Tab.DevlogWriter);
+                        GUIUtility.ExitGUI();
+                    }
+                    if (ThemedTooltip.Button(new GUIContent($"{TBStyles.PriorityFilterIcon} Health", "View overall sprint progress, completion percentages, and board statistics."), _currentTab == Tab.SprintHealth ? TBStyles.TabActive : TBStyles.TabInactive, GUILayout.Height(26)))
+                    {
+                        SetCurrentTab(Tab.SprintHealth);
+                        GUIUtility.ExitGUI();
+                    }
+                    if (ThemedTooltip.Button(new GUIContent($"{TBStyles.StyleTabIcon} Setup", "Configure AI agent integration, update guidelines, and view available MCP tools."), _currentTab == Tab.AgentSetup ? TBStyles.TabActive : TBStyles.TabInactive, GUILayout.Height(26)))
+                    {
+                        SetCurrentTab(Tab.AgentSetup);
+                        GUIUtility.ExitGUI();
+                    }
+                    GUILayout.Space(5);
                 }
-                if (ThemedTooltip.Button(new GUIContent($"{TBStyles.BoardTabIcon} Generator", "Create new task cards manually or copy AI prompt templates to generate structured task lists."), _currentTab == Tab.TaskGenerator ? TBStyles.TabActive : TBStyles.TabInactive, GUILayout.Height(26)))
-                {
-                    _currentTab = Tab.TaskGenerator;
-                    GUIUtility.ExitGUI();
-                }
-                if (ThemedTooltip.Button(new GUIContent($"{TBStyles.ChildLinkIcon} Subtasks", "Break down large tasks into smaller subtasks, link cards into hierarchies, and manage checklists."), _currentTab == Tab.SubtaskBreakdown ? TBStyles.TabActive : TBStyles.TabInactive, GUILayout.Height(26)))
-                {
-                    _currentTab = Tab.SubtaskBreakdown;
-                    GUIUtility.ExitGUI();
-                }
-                if (ThemedTooltip.Button(new GUIContent($"{TBStyles.NotesTabIcon} Devlog", "Write devlogs, release notes, or architecture summaries. Use AI prompts to summarize your sprint."), _currentTab == Tab.DevlogWriter ? TBStyles.TabActive : TBStyles.TabInactive, GUILayout.Height(26)))
-                {
-                    _currentTab = Tab.DevlogWriter;
-                    GUIUtility.ExitGUI();
-                }
-                if (ThemedTooltip.Button(new GUIContent($"{TBStyles.PriorityFilterIcon} Health", "View overall sprint progress, completion percentages, and board statistics."), _currentTab == Tab.SprintHealth ? TBStyles.TabActive : TBStyles.TabInactive, GUILayout.Height(26)))
-                {
-                    _currentTab = Tab.SprintHealth;
-                    GUIUtility.ExitGUI();
-                }
-                if (ThemedTooltip.Button(new GUIContent($"{TBStyles.StyleTabIcon} Setup", "Configure AI agent integration, update guidelines, and view available MCP tools."), _currentTab == Tab.AgentSetup ? TBStyles.TabActive : TBStyles.TabInactive, GUILayout.Height(26)))
-                {
-                    _currentTab = Tab.AgentSetup;
-                    GUIUtility.ExitGUI();
-                }
-                GUILayout.Space(5);
             }
-            EditorGUILayout.EndScrollView();
+
+            UpdateTabBarOverflow(ref _tabBarOverflow, tabBarContentWidth, tabScope.width);
             EditorGUILayout.EndVertical();
+        }
+
+        private void SetCurrentTab(Tab tab)
+        {
+            if (_currentTab == tab) return;
+            _currentTab = tab;
+            InvalidateCardSnapshot();
+        }
+
+        private void RefreshCardSnapshotIfNeeded()
+        {
+            bool isLayoutEvent = Event.current.type == EventType.Layout;
+            double now = EditorApplication.timeSinceStartup;
+            bool shouldRefresh = _cardSnapshotData == null ||
+                                 (isLayoutEvent && (_cardSnapshotInvalidated || now - _cardSnapshotTime >= 1d));
+            if (!shouldRefresh)
+            {
+                return;
+            }
+
+            _cardSnapshotData = ATMNextService.GetData();
+            _snapshotCards = new List<TaskCard>();
+            _snapshotCardsById = new Dictionary<string, TaskCard>();
+            if (_cardSnapshotData.boards != null)
+            {
+                foreach (var board in _cardSnapshotData.boards)
+                {
+                    if (board?.columns == null) continue;
+                    foreach (var column in board.columns)
+                    {
+                        if (column?.cards == null) continue;
+                        foreach (var taskCard in column.cards)
+                        {
+                            if (taskCard == null) continue;
+                            _snapshotCards.Add(taskCard);
+                            if (!string.IsNullOrEmpty(taskCard.id) && !_snapshotCardsById.ContainsKey(taskCard.id))
+                            {
+                                _snapshotCardsById.Add(taskCard.id, taskCard);
+                            }
+                        }
+                    }
+                }
+            }
+
+            _snapshotCardTitles = _snapshotCards.Select(c => $"[{c.category}] {c.title}").ToArray();
+            _cardSnapshotTime = now;
+            _cardSnapshotInvalidated = false;
+        }
+
+        private void InvalidateCardSnapshot()
+        {
+            _cardSnapshotInvalidated = true;
+            Repaint();
+        }
+
+        private string DrawScrollableTextArea(string id, string text, float height)
+        {
+            if (!_textAreaScrolls.TryGetValue(id, out Vector2 scrollPosition))
+            {
+                scrollPosition = Vector2.zero;
+            }
+
+            Rect viewportRect = GUILayoutUtility.GetRect(
+                GUIContent.none,
+                GUIStyle.none,
+                GUILayout.Height(height),
+                GUILayout.MinWidth(0f),
+                GUILayout.ExpandWidth(true));
+            if (Event.current.type != EventType.Layout && viewportRect.width > 1f)
+            {
+                _textAreaWidths[id] = viewportRect.width;
+            }
+            else if (viewportRect.width <= 1f && _textAreaWidths.TryGetValue(id, out float cachedWidth))
+            {
+                viewportRect.width = cachedWidth;
+            }
+
+            string currentText = text ?? string.Empty;
+            GUIStyle textStyle = TBStyles.CardTextArea;
+            float contentWidth = Mathf.Max(1f, viewportRect.width);
+            float contentHeight = Mathf.Max(height, textStyle.CalcHeight(new GUIContent(currentText), contentWidth));
+            if (contentHeight > height)
+            {
+                GUIStyle scrollbarStyle = GUI.skin.verticalScrollbar;
+                float scrollbarWidth = Mathf.Max(scrollbarStyle.fixedWidth, scrollbarStyle.CalcSize(GUIContent.none).x);
+                if (scrollbarWidth <= 0f)
+                {
+                    scrollbarWidth = 16f;
+                }
+
+                scrollbarWidth += scrollbarStyle.margin.horizontal;
+                contentWidth = Mathf.Max(1f, viewportRect.width - scrollbarWidth);
+                contentHeight = Mathf.Max(height, textStyle.CalcHeight(new GUIContent(currentText), contentWidth));
+            }
+
+            Rect textAreaRect = new Rect(0f, 0f, contentWidth, contentHeight);
+            scrollPosition = GUI.BeginScrollView(
+                viewportRect,
+                scrollPosition,
+                textAreaRect,
+                false,
+                false,
+                GUIStyle.none,
+                GUI.skin.verticalScrollbar);
+            GUI.SetNextControlName(id);
+            string updatedText = EditorGUI.TextArea(textAreaRect, currentText, textStyle);
+
+            if (GUI.GetNameOfFocusedControl() == id)
+            {
+                TextEditor textEditor = GetActiveTextEditor();
+                if (textEditor != null)
+                {
+                    int cursor = textEditor.cursorIndex;
+                    int selectIndex = textEditor.selectIndex;
+                    currentText = updatedText ?? string.Empty;
+                    bool stateChanged = !_textAreaCursorStates.TryGetValue(id, out var previousState) ||
+                                        previousState.cursor != cursor ||
+                                        previousState.selectIndex != selectIndex ||
+                                        previousState.text != currentText;
+                    Event currentEvent = Event.current;
+                    bool isKeyEvent = currentEvent.isKey || currentEvent.type == EventType.KeyDown || currentEvent.type == EventType.KeyUp;
+                    bool isMouseInTextArea = (currentEvent.type == EventType.MouseDown || currentEvent.type == EventType.MouseDrag) &&
+                                             textAreaRect.Contains(currentEvent.mousePosition);
+
+                    if (currentEvent.type != EventType.Layout && (stateChanged || isKeyEvent || isMouseInTextArea))
+                    {
+                        float targetScrollY = CardDetailWindow.CalculateCursorScrollY(
+                            scrollPosition.y,
+                            height,
+                            textAreaRect,
+                            currentText,
+                            cursor,
+                            textStyle);
+                        if (Mathf.Abs(targetScrollY - scrollPosition.y) > 0.01f)
+                        {
+                            scrollPosition.y = targetScrollY;
+                            Repaint();
+                        }
+
+                        _textAreaCursorStates[id] = (cursor, selectIndex, currentText);
+                    }
+                }
+            }
+            else
+            {
+                _textAreaCursorStates.Remove(id);
+            }
+
+            GUI.EndScrollView();
+
+            _textAreaScrolls[id] = scrollPosition;
+            return updatedText;
+        }
+
+        private static TextEditor GetActiveTextEditor()
+        {
+            try
+            {
+                if (!s_RecycledEditorFieldResolved)
+                {
+                    const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+                    s_RecycledEditorField = typeof(EditorGUI).GetField("s_RecycledEditor", flags)
+                                            ?? typeof(EditorGUI).GetField("activeEditor", flags)
+                                            ?? typeof(EditorGUI).GetField("s_ActiveEditor", flags)
+                                            ?? typeof(GUI).GetField("s_RecycledEditor", flags)
+                                            ?? typeof(GUI).GetField("activeEditor", flags)
+                                            ?? typeof(GUI).GetField("s_ActiveEditor", flags)
+                                            ?? typeof(EditorGUIUtility).GetField("s_RecycledEditor", flags);
+                    s_RecycledEditorFieldResolved = true;
+                }
+
+                int keyboardControl = GUIUtility.keyboardControl;
+                if (keyboardControl == 0) return null;
+
+                TextEditor recycledEditor = s_RecycledEditorField?.GetValue(null) as TextEditor;
+                if (recycledEditor != null && recycledEditor.controlID == keyboardControl)
+                {
+                    return recycledEditor;
+                }
+
+                return GUIUtility.GetStateObject(typeof(TextEditor), keyboardControl) as TextEditor;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static GUIStyle Wrap(GUIStyle source)
+        {
+            if (source == null) return null;
+            if (_wrappedStyles.TryGetValue(source, out GUIStyle wrapped)) return wrapped;
+            wrapped = new GUIStyle(source)
+            {
+                wordWrap = true,
+                fixedHeight = 0f
+            };
+            _wrappedStyles[source] = wrapped;
+            return wrapped;
+        }
+
+        private static GUIStyle WrapButton()
+        {
+            return Wrap(TBStyles.StandardButton);
+        }
+
+        private static GUIStyle AlignRight(GUIStyle source)
+        {
+            if (source == null) return null;
+            if (_rightAlignedStyles.TryGetValue(source, out GUIStyle aligned)) return aligned;
+            aligned = new GUIStyle(source)
+            {
+                alignment = TextAnchor.MiddleRight
+            };
+            _rightAlignedStyles[source] = aligned;
+            return aligned;
+        }
+
+        private void BeginFieldRow(GUIContent label)
+        {
+            if (NarrowLayout)
+            {
+                ThemedTooltip.Label(label, Wrap(EditorStyles.wordWrappedMiniLabel), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true));
+            }
+
+            EditorGUILayout.BeginHorizontal();
+            if (!NarrowLayout)
+            {
+                ThemedTooltip.Label(label, null, GUILayout.Width(EditorGUIUtility.labelWidth));
+            }
+        }
+
+        private static void EndFieldRow()
+        {
+            EditorGUILayout.EndHorizontal();
+        }
+
+        private int DrawPrioritySlider(GUIContent label, int value, string tooltip)
+        {
+            if (NarrowLayout)
+            {
+                ThemedTooltip.Label(label, Wrap(EditorStyles.wordWrappedMiniLabel), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true));
+                return TBStyles.DrawThemedIntSlider(GUIContent.none, value, 0, 4, tooltip);
+            }
+
+            return TBStyles.DrawThemedIntSlider(label, value, 0, 4, tooltip);
+        }
+
+        private void DrawStatRow(string label, string value, string tooltip)
+        {
+            if (!NarrowLayout)
+            {
+                ThemedTooltip.LabelField(label, value, tooltip);
+                return;
+            }
+
+            EditorGUILayout.BeginHorizontal();
+            ThemedTooltip.Label(new GUIContent(label, tooltip), Wrap(EditorStyles.wordWrappedMiniLabel), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true));
+            ThemedTooltip.Label(new GUIContent(value, tooltip), AlignRight(EditorStyles.miniLabel), GUILayout.ExpandWidth(false));
+            EditorGUILayout.EndHorizontal();
+        }
+
+        private bool RowFits(GUIStyle style, params string[] labels)
+        {
+            if (style == null || labels == null || labels.Length == 0) return true;
+            float requiredWidth = EditorGUIUtility.standardVerticalSpacing * (labels.Length - 1);
+            foreach (string label in labels)
+            {
+                requiredWidth += style.CalcSize(new GUIContent(label ?? "")).x + style.margin.horizontal;
+            }
+            return requiredWidth <= ContentWidth;
+        }
+
+        private static void BeginAdaptiveRow(bool stack)
+        {
+            if (stack) EditorGUILayout.BeginVertical();
+            else EditorGUILayout.BeginHorizontal();
+        }
+
+        private static void EndAdaptiveRow(bool stack)
+        {
+            if (stack) EditorGUILayout.EndVertical();
+            else EditorGUILayout.EndHorizontal();
+        }
+
+        private static float TabBarHeight(bool overflowing)
+        {
+            if (!overflowing) return 32f;
+            GUIStyle bar = GUI.skin.horizontalScrollbar;
+            float barHeight = bar.fixedHeight > 0f ? bar.fixedHeight : 13f;
+            return 32f + barHeight + bar.margin.top + 1f;
+        }
+
+        private void UpdateTabBarOverflow(ref bool overflowing, float contentWidth, float viewWidth)
+        {
+            if (Event.current.type != EventType.Repaint || contentWidth <= 0f || viewWidth <= 0f) return;
+            bool nowOverflowing = contentWidth > viewWidth + 0.5f;
+            if (nowOverflowing == overflowing) return;
+            overflowing = nowOverflowing;
+            Repaint();
         }
 
         private void DrawWelcomeTab()
         {
-            GUILayout.Label("👋 Welcome to Awesome Task Manager Next!", EditorStyles.boldLabel);
+            GUILayout.Label("👋 Welcome to Awesome Task Manager Next!", Wrap(EditorStyles.boldLabel));
             EditorGUILayout.HelpBox("This extension bridges Unity with AI Coding Agents (Junie, Claude, Cursor) and provides smart automation tools for your Kanban boards.", MessageType.Info);
 
             EditorGUILayout.Space(8);
             EditorGUILayout.HelpBox("💬 100% Chat-Driven Workflow:\nALL features (creating boards, task generation, bulk GDD imports, subtask breakdowns, checklist synchronization, note writing, sprint health analytics, and devlogs) can and should be done directly through chat with your AI assistant!\n\nSimply ask your AI in plain language to manage your boards, break down features, or write notes. This works via Unity CLI & MCP (Recommended) or via the External AI Bridge (Junie, Cursor, Rider) when the Editor is open.\n\nThe manual Generator, Subtasks, and Devlog tabs in this window are provided here in case you want to manually create tasks, inspect hierarchies, or copy prompt templates with the help of AI.", MessageType.Info);
 
             EditorGUILayout.Space(10);
-            GUILayout.Label("❓ In-Editor Assistant Tabs Overview:", EditorStyles.boldLabel);
+            GUILayout.Label("❓ In-Editor Assistant Tabs Overview:", Wrap(EditorStyles.boldLabel));
             
             using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
             {
@@ -384,45 +734,45 @@ namespace AwesomeTaskManager.Next.UI
             }
 
             EditorGUILayout.Space(10);
-            GUILayout.Label("🚀 Getting Started", EditorStyles.boldLabel);
+            GUILayout.Label("🚀 Getting Started", Wrap(EditorStyles.boldLabel));
             EditorGUILayout.HelpBox("1. Open 'Setup' tab to configure your AI Agent profile and guidelines.\n2. Ask your AI Assistant in chat to read tasks and start planning your sprint.\n3. (Optional) Use the 'Generator', 'Subtasks', or 'Devlog' tabs if you prefer manual UI editing with AI prompts.", MessageType.None);
 
             EditorGUILayout.Space(8);
             using (new EditorGUILayout.VerticalScope(TBStyles.CardBox))
             {
-                GUILayout.Label("🔌 Unity CLI & MCP Integration (Recommended)", EditorStyles.miniBoldLabel);
+                GUILayout.Label("🔌 Unity CLI & MCP Integration (Recommended)", Wrap(EditorStyles.miniBoldLabel));
                 EditorGUILayout.HelpBox("Unity now recommends using the Unity CLI for MCP integration. It is free and does not require an AI tools subscription.\n" +
-                                        "Docs: https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli\n\n" +
                                         "1. Prerequisites (Unity 6+):\n" +
                                         "   - Unity 6 (6000.0) LTS or later, with the Editor open.\n" +
-                                        "2. Install Unity CLI:\n" +
-                                        "   - Recent Unity Hub versions install it automatically.\n" +
-                                        "   - Windows: winget install Unity.CLI\n" +
-                                        "   - macOS: brew install --cask unity-cli\n" +
-                                        "3. Setup & Configure (run in the project folder):\n" +
+                                        "2. Setup & Configure (run in the project folder):\n" +
                                         "   - Install pipeline: unity pipeline install (check with: unity status)\n" +
                                         "   - Configure client: unity mcp configure <client> (e.g. claude, cursor, vscode, windsurf; list all: unity mcp configure --list)\n" +
                                         "   - (Optional) Install skills: unity skill install <agent-name>\n" +
-                                        "4. Direct Commands: If your agent can run shell commands, it can drive the Editor directly with 'unity command' (lists available commands). Arbitrary C# runs via 'unity command script eval --code \"...\"' (Pipeline 0.9+). This is faster and uses fewer tokens than MCP.\n" +
-                                        "5. Start Chatting: Once configured, simply ask your AI agent to manage your tasks or notes, and it will use the available 'atm_' MCP tools automatically.", MessageType.None);
+                                        "3. Start Chatting: Once configured, simply ask your AI agent to manage your tasks or notes, and it will use the available 'atm_' MCP tools automatically.", MessageType.None);
+                if (ThemedTooltip.Button(new GUIContent("Open Unity CLI documentation", "Open Unity's Unity CLI and MCP integration documentation."), TBStyles.StandardButton, GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
+                {
+                    Application.OpenURL("https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli");
+                }
             }
             
             EditorGUILayout.Space(4);
-            using (new EditorGUILayout.HorizontalScope())
+            bool stackWelcomeButtons = !RowFits(TBStyles.StandardButton, "⚙ Go to Setup Screen", "📋 Open Board UI (Alt+Shift+C)");
+            BeginAdaptiveRow(stackWelcomeButtons);
             {
-                if (ThemedTooltip.Button(new GUIContent("⚙ Go to Setup Screen", "Open the Setup tab to configure your AI Agent profile, inspect MCP tools, and update prompt guidelines."), TBStyles.StandardButton, GUILayout.Height(30)))
+                if (ThemedTooltip.Button(new GUIContent("⚙ Go to Setup Screen", "Open the Setup tab to configure your AI Agent profile, inspect MCP tools, and update prompt guidelines."), TBStyles.StandardButton, GUILayout.Height(30), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
                 {
                     _currentTab = Tab.AgentSetup;
                     GUIUtility.ExitGUI();
                 }
 
-                GUILayout.Space(6);
+                if (!stackWelcomeButtons) GUILayout.Space(6);
 
-                if (ThemedTooltip.Button(new GUIContent("📋 Open Board UI (Alt+Shift+C)", "Open the main Kanban board window."), TBStyles.StandardButton, GUILayout.Height(30)))
+                if (ThemedTooltip.Button(new GUIContent("📋 Open Board UI (Alt+Shift+C)", "Open the main Kanban board window."), TBStyles.StandardButton, GUILayout.Height(30), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
                 {
                     EditorApplication.ExecuteMenuItem("Tools/Awesome Task Manager");
                 }
             }
+            EndAdaptiveRow(stackWelcomeButtons);
             
             GUILayout.Space(10);
             EditorGUILayout.HelpBox("New here? Check the README.md in the package folder for the complete AI guide.", MessageType.Info);
@@ -433,8 +783,8 @@ namespace AwesomeTaskManager.Next.UI
             EditorGUILayout.BeginHorizontal();
             GUILayout.Label(" • ", GUILayout.Width(15));
             EditorGUILayout.BeginVertical();
-            GUILayout.Label(title, EditorStyles.boldLabel);
-            GUILayout.Label(description, EditorStyles.wordWrappedLabel);
+            GUILayout.Label(title, Wrap(EditorStyles.boldLabel));
+            GUILayout.Label(description, Wrap(EditorStyles.wordWrappedLabel));
             EditorGUILayout.EndVertical();
             EditorGUILayout.EndHorizontal();
             GUILayout.Space(4);
@@ -442,7 +792,7 @@ namespace AwesomeTaskManager.Next.UI
 
         private void DrawTaskGeneratorTab()
         {
-            GUILayout.Label("🤖 AI Task & Feature Generator", EditorStyles.boldLabel);
+            GUILayout.Label("🤖 AI Task & Feature Generator", Wrap(EditorStyles.boldLabel));
             EditorGUILayout.HelpBox("💡 AI Chat Tip: You can ask your AI Assistant (Junie, Cursor, Claude) directly in chat to create cards or bulk-generate tasks from your Game Design Document (GDD)!\n\nThis Generator tab and its prompt templates are provided here in case you want to manually create tasks or copy prompts to import tasks with the help of AI.", MessageType.Info);
             var data = _data;
             var boardNames = data.boards.Select(b => b.name).ToArray();
@@ -450,49 +800,45 @@ namespace AwesomeTaskManager.Next.UI
             if (boardNames.Length == 0)
             {
                 EditorGUILayout.HelpBox("No boards found. Create a board in Awesome Task Manager first.", MessageType.Info);
-                if (ThemedTooltip.Button(new GUIContent("Create Default Board", "Create a new 'My First Board' task board to get started."), TBStyles.StandardButton))
+                if (ThemedTooltip.Button(new GUIContent("Create Default Board", "Create a new 'My First Board' task board to get started."), WrapButton(), GUILayout.MinHeight(28f), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
                 {
                     ATMNextService.CreateBoard("My First Board");
                 }
                 return;
             }
 
-            EditorGUILayout.BeginHorizontal();
-            ThemedTooltip.Label(new GUIContent("Target Board", "Choose which board to add tasks to."), null, GUILayout.Width(EditorGUIUtility.labelWidth));
+            BeginFieldRow(new GUIContent("Target Board", "Choose which board to add tasks to."));
             int currentBoardIdx = Array.IndexOf(boardNames, _selectedBoardName);
             if (currentBoardIdx < 0) currentBoardIdx = 0;
-            TBStyles.DrawThemedDropdown(currentBoardIdx, boardNames, (idx) => { _selectedBoardName = boardNames[idx]; }, TBStyles.StandardDropdown, "Choose which board to add tasks to.");
-            EditorGUILayout.EndHorizontal();
+            TBStyles.DrawThemedDropdown(currentBoardIdx, boardNames, (idx) => { _selectedBoardName = boardNames[idx]; }, TBStyles.StandardDropdown, "Choose which board to add tasks to.", GUILayout.MinWidth(40f), GUILayout.ExpandWidth(true));
+            EndFieldRow();
 
             var targetBoard = data.boards.FirstOrDefault(b => b.name == _selectedBoardName) ?? data.boards[0];
             var colNames = targetBoard.columns.Select(c => c.title).ToArray();
             
             if (colNames.Length > 0)
             {
-                EditorGUILayout.BeginHorizontal();
-                ThemedTooltip.Label(new GUIContent("Target Column", "Choose which column in the board to add tasks to."), null, GUILayout.Width(EditorGUIUtility.labelWidth));
+                BeginFieldRow(new GUIContent("Target Column", "Choose which column in the board to add tasks to."));
                 int currentColIdx = Array.IndexOf(colNames, _selectedColumnName);
                 if (currentColIdx < 0) currentColIdx = 0;
-                TBStyles.DrawThemedDropdown(currentColIdx, colNames, (idx) => { _selectedColumnName = colNames[idx]; }, TBStyles.StandardDropdown, "Choose which column in the board to add tasks to.");
-                EditorGUILayout.EndHorizontal();
+                TBStyles.DrawThemedDropdown(currentColIdx, colNames, (idx) => { _selectedColumnName = colNames[idx]; }, TBStyles.StandardDropdown, "Choose which column in the board to add tasks to.", GUILayout.MinWidth(40f), GUILayout.ExpandWidth(true));
+                EndFieldRow();
             }
 
             EditorGUILayout.Space(8);
-            GUILayout.Label("Quick Task Creator / AI Importer", EditorStyles.boldLabel);
+            GUILayout.Label("Quick Task Creator / AI Importer", Wrap(EditorStyles.boldLabel));
 
-            EditorGUILayout.BeginHorizontal();
-            ThemedTooltip.Label(new GUIContent("Task Title", "Enter a concise title for the new task."), null, GUILayout.Width(EditorGUIUtility.labelWidth));
-            _manualTaskTitle = TBStyles.DrawThemedTextField(_manualTaskTitle);
-            EditorGUILayout.EndHorizontal();
+            BeginFieldRow(new GUIContent("Task Title", "Enter a concise title for the new task."));
+            _manualTaskTitle = TBStyles.DrawThemedTextField(_manualTaskTitle, GUILayout.MinWidth(0f));
+            EndFieldRow();
 
-            EditorGUILayout.BeginHorizontal();
-            ThemedTooltip.Label(new GUIContent("Category", "Specify a category (e.g., Coding, Art, Design) for better organization."), null, GUILayout.Width(EditorGUIUtility.labelWidth));
-            _manualTaskCategory = TBStyles.DrawThemedTextField(_manualTaskCategory);
-            EditorGUILayout.EndHorizontal();
+            BeginFieldRow(new GUIContent("Category", "Specify a category (e.g., Coding, Art, Design) for better organization."));
+            _manualTaskCategory = TBStyles.DrawThemedTextField(_manualTaskCategory, GUILayout.MinWidth(0f));
+            EndFieldRow();
             
-            _manualTaskPriority = TBStyles.DrawThemedIntSlider(new GUIContent("Priority (0-4)"), _manualTaskPriority, 0, 4, "Set the importance of this task. 0 is lowest, 4 is highest.");
+            _manualTaskPriority = DrawPrioritySlider(new GUIContent("Priority (0-4)"), _manualTaskPriority, "Set the importance of this task. 0 is lowest, 4 is highest.");
 
-            ThemedTooltip.Label(new GUIContent("Description:", "Detailed notes or requirements for this task."));
+            ThemedTooltip.Label(new GUIContent("Description:", "Detailed notes or requirements for this task."), Wrap(EditorStyles.wordWrappedMiniLabel));
             using (var scope = new EditorGUILayout.VerticalScope())
             {
                 if (Event.current.type == EventType.Repaint)
@@ -504,13 +850,13 @@ namespace AwesomeTaskManager.Next.UI
                 GUILayout.Space(2);
                 EditorGUILayout.BeginHorizontal();
                 GUILayout.Space(2);
-                _manualTaskDesc = EditorGUILayout.TextArea(_manualTaskDesc, TBStyles.CardTextArea, GUILayout.Height(50));
+                _manualTaskDesc = DrawScrollableTextArea("ATMNextTaskDescription", _manualTaskDesc, 50f);
                 GUILayout.Space(2);
                 EditorGUILayout.EndHorizontal();
                 GUILayout.Space(2);
             }
 
-            ThemedTooltip.Label(new GUIContent("Checklist Items (one per line):", "AI can automatically break these down into child cards or you can use them as simple checklist items."));
+            ThemedTooltip.Label(new GUIContent("Checklist Items (one per line):", "AI can automatically break these down into child cards or you can use them as simple checklist items."), Wrap(EditorStyles.wordWrappedMiniLabel));
             using (var scope = new EditorGUILayout.VerticalScope())
             {
                 if (Event.current.type == EventType.Repaint)
@@ -522,13 +868,13 @@ namespace AwesomeTaskManager.Next.UI
                 GUILayout.Space(2);
                 EditorGUILayout.BeginHorizontal();
                 GUILayout.Space(2);
-                _manualChecklistRaw = EditorGUILayout.TextArea(_manualChecklistRaw, TBStyles.CardTextArea, GUILayout.Height(60));
+                _manualChecklistRaw = DrawScrollableTextArea("ATMNextTaskChecklist", _manualChecklistRaw, 60f);
                 GUILayout.Space(2);
                 EditorGUILayout.EndHorizontal();
                 GUILayout.Space(2);
             }
 
-            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.NewCardIcon} Add Card to Board", "Create a new task card with the specified title, category, and priority on the target board."), TBStyles.StandardButton, GUILayout.Height(28)))
+            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.NewCardIcon} Add Card to Board", "Create a new task card with the specified title, category, and priority on the target board."), WrapButton(), GUILayout.MinHeight(28f), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
             {
                 if (!string.IsNullOrWhiteSpace(_manualTaskTitle))
                 {
@@ -558,23 +904,24 @@ namespace AwesomeTaskManager.Next.UI
 
             
             EditorGUILayout.Space(14);
-            EditorGUILayout.LabelField("Game Feature / GDD Prompt Templates", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Game Feature / GDD Prompt Templates", Wrap(EditorStyles.boldLabel));
             EditorGUILayout.HelpBox("Copy these prompt templates into your LLM or Junie Pro to generate structured task lists or hierarchical Epics.", MessageType.None);
             
-            EditorGUILayout.BeginHorizontal();
-            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.BoardTabIcon} Copy GDD-to-Tasks Prompt", "Copy a prompt template to your clipboard that helps an AI turn a Game Design Document into a task list."), TBStyles.StandardButton))
+            bool stackGeneratorPrompts = !RowFits(TBStyles.StandardButton, $"{TBStyles.BoardTabIcon} Copy GDD-to-Tasks Prompt", $"{TBStyles.BoardTabIcon} Copy Epic & Subtasks Prompt");
+            BeginAdaptiveRow(stackGeneratorPrompts);
+            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.BoardTabIcon} Copy GDD-to-Tasks Prompt", "Copy a prompt template to your clipboard that helps an AI turn a Game Design Document into a task list."), WrapButton(), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
             {
                 GUIUtility.systemCopyBuffer = ATMNextPromptTemplates.GddToKanbanPrompt;
                 ShowNotification(new GUIContent("Prompt template copied to clipboard!"));
             }
-            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.BoardTabIcon} Copy Epic & Subtasks Prompt", "Copy a prompt template to your clipboard that helps an AI break down a complex feature into a hierarchical Epic."), TBStyles.StandardButton))
+            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.BoardTabIcon} Copy Epic & Subtasks Prompt", "Copy a prompt template to your clipboard that helps an AI break down a complex feature into a hierarchical Epic."), WrapButton(), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
             {
                 GUIUtility.systemCopyBuffer = ATMNextPromptTemplates.EpicToSubtasksPrompt;
                 ShowNotification(new GUIContent("Epic prompt template copied to clipboard!"));
             }
-            EditorGUILayout.EndHorizontal();
+            EndAdaptiveRow(stackGeneratorPrompts);
             EditorGUILayout.Space(14);
-            GUILayout.Label("🤖 Bulk AI Importer (JSON)", EditorStyles.boldLabel);
+            GUILayout.Label("🤖 Bulk AI Importer (JSON)", Wrap(EditorStyles.boldLabel));
             EditorGUILayout.HelpBox("Paste the structured JSON response from an AI (using the prompt templates below) to import multiple tasks or an Epic hierarchy at once.", MessageType.None);
             
             using (var scope = new EditorGUILayout.VerticalScope())
@@ -588,13 +935,13 @@ namespace AwesomeTaskManager.Next.UI
                 GUILayout.Space(2);
                 EditorGUILayout.BeginHorizontal();
                 GUILayout.Space(2);
-                _aiResponseJson = EditorGUILayout.TextArea(_aiResponseJson, TBStyles.CardTextArea, GUILayout.Height(80));
+                _aiResponseJson = DrawScrollableTextArea("ATMNextAiResponseJson", _aiResponseJson, 80f);
                 GUILayout.Space(2);
                 EditorGUILayout.EndHorizontal();
                 GUILayout.Space(2);
             }
 
-            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.BoardTabIcon} Process & Import AI Response", "Parse the pasted JSON and create all tasks/epics on the target board."), TBStyles.StandardButton, GUILayout.Height(28)))
+            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.BoardTabIcon} Process & Import AI Response", "Parse the pasted JSON and create all tasks/epics on the target board."), WrapButton(), GUILayout.MinHeight(28f), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
             {
                 ProcessAiJsonImport();
             }
@@ -605,9 +952,10 @@ namespace AwesomeTaskManager.Next.UI
 
         private void DrawSubtaskBreakdownTab()
         {
-            GUILayout.Label("🔗 Hierarchical Task Management", EditorStyles.boldLabel);
+            RefreshCardSnapshotIfNeeded();
+            GUILayout.Label("🔗 Hierarchical Task Management", Wrap(EditorStyles.boldLabel));
             EditorGUILayout.HelpBox("💡 AI Chat Tip: You can ask your AI Assistant directly in chat to break down complex features into Epics, subtasks, or convert checklists into child task cards!\n\nThis Subtasks tab and its prompt templates are provided here in case you want to manually manage or convert subtasks with the help of AI.", MessageType.Info);
-            var allCards = ATMNextService.GetCards();
+            var allCards = _snapshotCards;
 
             if (allCards.Count == 0)
             {
@@ -615,52 +963,67 @@ namespace AwesomeTaskManager.Next.UI
                 return;
             }
 
-            var cardTitles = allCards.Select(c => $"[{c.category}] {c.title}").ToArray();
-            EditorGUILayout.BeginHorizontal();
-            EditorGUILayout.LabelField(new GUIContent("Select Task Card", "Select a task card to view its subtasks and checklist."), GUILayout.Width(EditorGUIUtility.labelWidth));
+            var cardTitles = _snapshotCardTitles;
+            BeginFieldRow(new GUIContent("Select Task Card", "Select a task card to view its subtasks and checklist."));
             _selectedCardIndex = Mathf.Clamp(_selectedCardIndex, 0, allCards.Count - 1);
-            TBStyles.DrawThemedDropdown(_selectedCardIndex, cardTitles, (idx) => { _selectedCardIndex = idx; }, TBStyles.StandardDropdown, "Select a task card to view its subtasks and checklist.");
-            EditorGUILayout.EndHorizontal();
+            TBStyles.DrawThemedDropdown(_selectedCardIndex, cardTitles, (idx) => { _selectedCardIndex = idx; }, TBStyles.StandardDropdown, "Select a task card to view its subtasks and checklist.", GUILayout.MinWidth(40f), GUILayout.ExpandWidth(true));
+            EndFieldRow();
 
             var card = allCards[_selectedCardIndex];
             EditorGUILayout.Space(6);
 
             EditorGUILayout.BeginVertical(TBStyles.CardBox);
-            GUILayout.Label(new GUIContent($"{TBStyles.BoardHeaderIcon} Card: {card.title}", "Currently selected task card details."), TBStyles.CardTitle);
+            GUILayout.Label(new GUIContent($"{TBStyles.BoardHeaderIcon} Card: {card.title}", "Currently selected task card details."), Wrap(TBStyles.CardTitle));
             if (!string.IsNullOrEmpty(card.description))
-                GUILayout.Label(new GUIContent($"Description: {card.description}", card.description), EditorStyles.wordWrappedMiniLabel);
-            GUILayout.Label($"{TBStyles.CategoryIcon} Category: {card.category} | {TBStyles.PriorityFilterIcon} Priority: {card.priority} | Status: {(card.completed ? TBStyles.CompletedIcon + " Completed" : "⏳ In Progress")}", EditorStyles.miniLabel);
+                GUILayout.Label(new GUIContent($"Description: {card.description}", card.description), Wrap(EditorStyles.wordWrappedMiniLabel));
+            GUILayout.Label($"{TBStyles.CategoryIcon} Category: {card.category} | {TBStyles.PriorityFilterIcon} Priority: {card.priority} | Status: {(card.completed ? TBStyles.CompletedIcon + " Completed" : "⏳ In Progress")}", Wrap(EditorStyles.wordWrappedMiniLabel));
 
-            var parents = ATMNextService.GetParentTasks(card.id);
+            var parents = allCards.Where(parent => parent.checklistLinkedCardIds != null && parent.checklistLinkedCardIds.Contains(card.id)).ToList();
             if (parents.Count > 0)
             {
-                GUILayout.Label($"{TBStyles.ParentLinkIcon} Parent Card(s): {string.Join(", ", parents.Select(p => p.title))}", EditorStyles.miniBoldLabel);
+                GUILayout.Label($"{TBStyles.ParentLinkIcon} Parent Card(s): {string.Join(", ", parents.Select(p => p.title))}", Wrap(EditorStyles.wordWrappedMiniLabel));
             }
 
-            var hierarchy = ATMNextService.GetTaskHierarchy(card.id);
-            if (hierarchy != null && hierarchy.totalSubtasks > 0)
+            int totalSubtasks = 0;
+            int completedSubtasks = 0;
+            var seenChildIds = new HashSet<string>();
+            if (card.checklistLinkedCardIds != null)
             {
-                GUILayout.Label($"{TBStyles.ChildLinkIcon} Linked Subtasks: {hierarchy.completedSubtasks}/{hierarchy.totalSubtasks} completed ({hierarchy.completionPercent:0}%)", EditorStyles.boldLabel);
+                foreach (string childId in card.checklistLinkedCardIds)
+                {
+                    if (string.IsNullOrEmpty(childId) || !seenChildIds.Add(childId)) continue;
+                    if (!_snapshotCardsById.TryGetValue(childId, out TaskCard childCard)) continue;
+                    totalSubtasks++;
+                    if (childCard.completed) completedSubtasks++;
+                }
+            }
+            if (totalSubtasks > 0)
+            {
+                float completionPercent = (float)completedSubtasks / totalSubtasks * 100f;
+                GUILayout.Label($"{TBStyles.ChildLinkIcon} Linked Subtasks: {completedSubtasks}/{totalSubtasks} completed ({completionPercent:0}%)", Wrap(EditorStyles.boldLabel));
             }
             EditorGUILayout.EndVertical();
 
             EditorGUILayout.Space(8);
-            GUILayout.Label("Current Checklist Items & Linked Subtasks:", EditorStyles.boldLabel);
+            GUILayout.Label("Current Checklist Items & Linked Subtasks:", Wrap(EditorStyles.boldLabel));
 
             if (card.checklistItems == null || card.checklistItems.Count == 0)
             {
-                GUILayout.Label("No checklist items yet.", EditorStyles.miniLabel);
+                GUILayout.Label("No checklist items yet.", Wrap(EditorStyles.wordWrappedMiniLabel));
             }
             else
             {
                 for (int i = 0; i < card.checklistItems.Count; i++)
                 {
+                    bool stackChecklistActions = ContentWidth < 480f;
+                    EditorGUILayout.BeginVertical();
                     EditorGUILayout.BeginHorizontal();
                     bool state = i < card.checklistStates.Count && card.checklistStates[i];
                     bool newState = TBStyles.DrawThemedCheckbox(state, "Mark this checklist item as completed or pending.", GUILayout.Width(20));
                     if (newState != state)
                     {
                         ATMNextService.SetChecklistItemState(card.id, i, newState);
+                        InvalidateCardSnapshot();
                     }
 
                     string itemText = card.checklistItems[i] ?? "";
@@ -668,87 +1031,86 @@ namespace AwesomeTaskManager.Next.UI
 
                     if (!string.IsNullOrEmpty(linkedSubId))
                     {
-                        var subCard = ATMNextService.GetCard(linkedSubId);
-                        string subTitle = subCard != null ? subCard.title : "Linked Card";
-                        GUILayout.Label($"{TBStyles.ChildLinkIcon} {itemText} [Card: {subTitle}]", EditorStyles.boldLabel);
-
-                        if (ThemedTooltip.Button(new GUIContent("Unlink", "Remove the link between this checklist item and its subtask card."), TBStyles.StandardButton, GUILayout.Width(52)))
-                        {
-                            ATMNextService.UnlinkChildTask(card.id, linkedSubId);
-                            break;
-                        }
+                        string subTitle = _snapshotCardsById.TryGetValue(linkedSubId, out TaskCard subCard) ? subCard.title : "Linked Card";
+                        GUILayout.Label($"{TBStyles.ChildLinkIcon} {itemText} [Card: {subTitle}]", Wrap(EditorStyles.boldLabel), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true));
                     }
                     else
                     {
-                        GUILayout.Label(itemText);
-                        if (ThemedTooltip.Button(new GUIContent($"{TBStyles.UrlIcon} Convert to Card", "Convert this checklist item into a dedicated task card on the board and link it as a subtask."), TBStyles.StandardButton, GUILayout.Width(115)))
-                        {
-                            ATMNextService.CreateSubtask(card.id, itemText, category: card.category, priority: card.priority);
-                            break;
-                        }
+                        GUILayout.Label(itemText, Wrap(EditorStyles.wordWrappedLabel), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true));
                     }
 
-                    if (ThemedTooltip.Button(new GUIContent(TBStyles.CancelIcon, "Permanently remove this item from the checklist."), TBStyles.DeleteIconButton, GUILayout.Width(22)))
+                    bool actionTaken = !stackChecklistActions && DrawChecklistItemActions(card.id, i, linkedSubId, itemText, card.category, card.priority);
+                    EditorGUILayout.EndHorizontal();
+                    if (stackChecklistActions)
                     {
-                        ATMNextService.RemoveChecklistItem(card.id, i);
+                        EditorGUILayout.BeginHorizontal();
+                        GUILayout.FlexibleSpace();
+                        actionTaken = DrawChecklistItemActions(card.id, i, linkedSubId, itemText, card.category, card.priority);
+                        EditorGUILayout.EndHorizontal();
+                    }
+                    EditorGUILayout.EndVertical();
+                    if (actionTaken)
+                    {
+                        InvalidateCardSnapshot();
                         break;
                     }
-                    EditorGUILayout.EndHorizontal();
                 }
             }
 
             EditorGUILayout.Space(8);
-            EditorGUILayout.BeginHorizontal();
-            ThemedTooltip.Label(new GUIContent("Quick Checklist Item", "Type a short description for a new checklist item."), null, GUILayout.Width(EditorGUIUtility.labelWidth));
-            _newSubtaskText = TBStyles.DrawThemedTextField(_newSubtaskText);
-            if (ThemedTooltip.Button(new GUIContent("Add", "Add a new item to the task's checklist."), TBStyles.StandardButton, GUILayout.Width(50)) && !string.IsNullOrWhiteSpace(_newSubtaskText))
+            BeginFieldRow(new GUIContent("Quick Checklist Item", "Type a short description for a new checklist item."));
+            _newSubtaskText = TBStyles.DrawThemedTextField(_newSubtaskText, GUILayout.MinWidth(0f));
+            if (ThemedTooltip.Button(new GUIContent("Add", "Add a new item to the task's checklist."), WrapButton(), GUILayout.Width(50), GUILayout.MinHeight(24f)) && !string.IsNullOrWhiteSpace(_newSubtaskText))
             {
                 ATMNextService.AddChecklistItem(card.id, _newSubtaskText.Trim());
+                InvalidateCardSnapshot();
                 _newSubtaskText = "";
                 GUI.FocusControl(null);
             }
-            EditorGUILayout.EndHorizontal();
+            EndFieldRow();
 
             EditorGUILayout.Space(12);
             EditorGUILayout.BeginVertical(TBStyles.CardBox);
-            GUILayout.Label($"{TBStyles.NewCardIcon} Create & Link Dedicated Child Subtask Card", EditorStyles.boldLabel);
+            GUILayout.Label($"{TBStyles.NewCardIcon} Create & Link Dedicated Child Subtask Card", Wrap(EditorStyles.boldLabel));
             EditorGUILayout.HelpBox("Creates a full child card on the board and links it into this card's checklist. This keeps your board organized without creating huge overwhelming flat lists.", MessageType.None);
-            EditorGUILayout.BeginHorizontal();
-            ThemedTooltip.Label(new GUIContent("Subtask Title", "Enter the title for the new child card."), null, GUILayout.Width(EditorGUIUtility.labelWidth));
-            _newSubtaskText = TBStyles.DrawThemedTextField(_newSubtaskText);
-            EditorGUILayout.EndHorizontal();
+            BeginFieldRow(new GUIContent("Subtask Title", "Enter the title for the new child card."));
+            _newSubtaskText = TBStyles.DrawThemedTextField(_newSubtaskText, GUILayout.MinWidth(0f));
+            EndFieldRow();
 
-            EditorGUILayout.BeginHorizontal();
-            ThemedTooltip.Label(new GUIContent("Description", "Briefly describe what needs to be done in this subtask."), null, GUILayout.Width(EditorGUIUtility.labelWidth));
-            _newSubtaskCardDesc = TBStyles.DrawThemedTextField(_newSubtaskCardDesc);
-            EditorGUILayout.EndHorizontal();
-            EditorGUILayout.BeginHorizontal();
-            ThemedTooltip.Label(new GUIContent("Category", "Subtasks usually inherit the parent's category, but you can override it here."), null, GUILayout.Width(EditorGUIUtility.labelWidth));
-            _newSubtaskCardCategory = TBStyles.DrawThemedTextField(_newSubtaskCardCategory);
-            EditorGUILayout.EndHorizontal();
-            _newSubtaskCardPriority = TBStyles.DrawThemedIntSlider(new GUIContent("Priority"), _newSubtaskCardPriority, 0, 4, "Set the priority for this subtask.");
+            BeginFieldRow(new GUIContent("Description", "Briefly describe what needs to be done in this subtask."));
+            _newSubtaskCardDesc = TBStyles.DrawThemedTextField(_newSubtaskCardDesc, GUILayout.MinWidth(0f));
+            EndFieldRow();
+            BeginFieldRow(new GUIContent("Category", "Subtasks usually inherit the parent's category, but you can override it here."));
+            _newSubtaskCardCategory = TBStyles.DrawThemedTextField(_newSubtaskCardCategory, GUILayout.MinWidth(0f));
+            EndFieldRow();
+            _newSubtaskCardPriority = DrawPrioritySlider(new GUIContent("Priority"), _newSubtaskCardPriority, "Set the priority for this subtask.");
 
-            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.ChildLinkIcon} Create & Link Child Subtask", "Create a new dedicated task card and automatically link it to this parent card."), TBStyles.StandardButton, GUILayout.Height(26)))
+            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.ChildLinkIcon} Create & Link Child Subtask", "Create a new dedicated task card and automatically link it to this parent card."), WrapButton(), GUILayout.MinHeight(26f), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
             {
                 if (!string.IsNullOrWhiteSpace(_newSubtaskText))
                 {
-                    ATMNextService.CreateSubtask(
+                    var createdSubtask = ATMNextService.CreateSubtask(
                         card.id,
                         _newSubtaskText.Trim(),
                         _newSubtaskCardDesc,
                         category: _newSubtaskCardCategory,
                         priority: _newSubtaskCardPriority
                     );
-                    _newSubtaskText = "";
-                    _newSubtaskCardDesc = "";
-                    GUI.FocusControl(null);
-                    ShowNotification(new GUIContent("Child subtask card created & linked!"));
+                    if (createdSubtask != null)
+                    {
+                        InvalidateCardSnapshot();
+                        _newSubtaskText = "";
+                        _newSubtaskCardDesc = "";
+                        GUI.FocusControl(null);
+                        ShowNotification(new GUIContent("Child subtask card created & linked!"));
+                    }
                 }
             }
             EditorGUILayout.EndVertical();
 
-            EditorGUILayout.BeginHorizontal();
-            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.ChecklistIcon} Copy Subtask Checklist Prompt", "Copy a prompt template to help an AI generate a detailed checklist for this specific task."), TBStyles.StandardButton))
+            bool stackSubtaskPrompts = !RowFits(TBStyles.StandardButton, $"{TBStyles.ChecklistIcon} Copy Subtask Checklist Prompt", $"{TBStyles.ParentLinkIcon} Copy Epic & Subtasks Prompt");
+            BeginAdaptiveRow(stackSubtaskPrompts);
+            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.ChecklistIcon} Copy Subtask Checklist Prompt", "Copy a prompt template to help an AI generate a detailed checklist for this specific task."), WrapButton(), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
             {
                 string prompt = ATMNextPromptTemplates.SubtaskBreakdownPrompt
                     .Replace("{TITLE}", card.title)
@@ -759,7 +1121,7 @@ namespace AwesomeTaskManager.Next.UI
                 ShowNotification(new GUIContent("Subtask prompt copied to clipboard!"));
             }
 
-            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.ParentLinkIcon} Copy Epic & Subtasks Prompt", "Copy a prompt template to help an AI break down this task into a full hierarchical Epic with child subtasks."), TBStyles.StandardButton))
+            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.ParentLinkIcon} Copy Epic & Subtasks Prompt", "Copy a prompt template to help an AI break down this task into a full hierarchical Epic with child subtasks."), WrapButton(), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
             {
                 string prompt = ATMNextPromptTemplates.EpicToSubtasksPrompt
                     .Replace("{INPUT}", $"{card.title}\n{card.description}");
@@ -767,10 +1129,10 @@ namespace AwesomeTaskManager.Next.UI
                 GUIUtility.systemCopyBuffer = prompt;
                 ShowNotification(new GUIContent("Epic hierarchy prompt copied to clipboard!"));
             }
-            EditorGUILayout.EndHorizontal();
+            EndAdaptiveRow(stackSubtaskPrompts);
             
             EditorGUILayout.Space(10);
-            GUILayout.Label("🌿 AI Checklist Importer", EditorStyles.boldLabel);
+            GUILayout.Label("🌿 AI Checklist Importer", Wrap(EditorStyles.boldLabel));
             EditorGUILayout.HelpBox("Paste a list of checklist items from an AI (one per line) to bulk-add them to this card.", MessageType.None);
             
             using (var scope = new EditorGUILayout.VerticalScope())
@@ -784,7 +1146,7 @@ namespace AwesomeTaskManager.Next.UI
                 GUILayout.Space(2);
                 EditorGUILayout.BeginHorizontal();
                 GUILayout.Space(2);
-                _aiChecklistInput = EditorGUILayout.TextArea(_aiChecklistInput, TBStyles.CardTextArea, GUILayout.Height(60));
+                _aiChecklistInput = DrawScrollableTextArea("ATMNextAiChecklist", _aiChecklistInput, 60f);
                 GUILayout.Space(2);
                 EditorGUILayout.EndHorizontal();
                 GUILayout.Space(2);
@@ -792,7 +1154,7 @@ namespace AwesomeTaskManager.Next.UI
 
          
             
-            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.ChecklistIcon} Add AI Items to Checklist", "Parse the pasted text and add each line as a new checklist item."), TBStyles.StandardButton, GUILayout.Height(28)))
+            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.ChecklistIcon} Add AI Items to Checklist", "Parse the pasted text and add each line as a new checklist item."), WrapButton(), GUILayout.MinHeight(28f), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
             {
                 if (!string.IsNullOrWhiteSpace(_aiChecklistInput))
                 {
@@ -806,6 +1168,7 @@ namespace AwesomeTaskManager.Next.UI
                     {
                         ATMNextService.AddChecklistItem(card.id, item);
                     }
+                    if (items.Count > 0) InvalidateCardSnapshot();
                     _aiChecklistInput = "";
                     ShowNotification(new GUIContent($"Added {items.Count} items to checklist!"));
                 }
@@ -815,26 +1178,48 @@ namespace AwesomeTaskManager.Next.UI
           
         }
 
+        private bool DrawChecklistItemActions(string cardId, int itemIndex, string linkedSubId, string itemText, string category, int priority)
+        {
+            if (!string.IsNullOrEmpty(linkedSubId))
+            {
+                if (ThemedTooltip.Button(new GUIContent("Unlink", "Remove the link between this checklist item and its subtask card."), TBStyles.StandardButton, GUILayout.Width(52)))
+                {
+                    ATMNextService.UnlinkChildTask(cardId, linkedSubId);
+                    return true;
+                }
+            }
+            else if (ThemedTooltip.Button(new GUIContent($"{TBStyles.UrlIcon} Convert to Card", "Convert this checklist item into a dedicated task card on the board and link it as a subtask."), TBStyles.StandardButton, GUILayout.Width(115)))
+            {
+                ATMNextService.CreateSubtask(cardId, itemText, category: category, priority: priority);
+                return true;
+            }
+
+            if (ThemedTooltip.Button(new GUIContent(TBStyles.CancelIcon, "Permanently remove this item from the checklist."), TBStyles.DeleteIconButton, GUILayout.Width(22)))
+            {
+                ATMNextService.RemoveChecklistItem(cardId, itemIndex);
+                return true;
+            }
+
+            return false;
+        }
+
         private void DrawDevlogWriterTab()
         {
-            GUILayout.Label("📝 Devlog & AI Summary Writer", EditorStyles.boldLabel);
+            GUILayout.Label("📝 Devlog & AI Summary Writer", Wrap(EditorStyles.boldLabel));
             EditorGUILayout.HelpBox("💡 AI Chat Tip: You can ask your AI Assistant directly in chat to summarize your sprint, compile completed tasks into release notes, or create formatted devlog notes automatically!\n\nThis Devlog tab and its prompt templates are provided here in case you want to manually draft, format, or review devlogs with the help of AI.", MessageType.Info);
-            EditorGUILayout.BeginHorizontal();
-            ThemedTooltip.Label(new GUIContent("Devlog Title", "The title of your new devlog or architecture note."), null, GUILayout.Width(EditorGUIUtility.labelWidth));
-            _devlogTitle = TBStyles.DrawThemedTextField(_devlogTitle);
-            EditorGUILayout.EndHorizontal();
+            BeginFieldRow(new GUIContent("Devlog Title", "The title of your new devlog or architecture note."));
+            _devlogTitle = TBStyles.DrawThemedTextField(_devlogTitle, GUILayout.MinWidth(0f));
+            EndFieldRow();
 
-            EditorGUILayout.BeginHorizontal();
-            ThemedTooltip.Label(new GUIContent("Note Folder", "Optional folder name to organize your notes."), null, GUILayout.Width(EditorGUIUtility.labelWidth));
-            _devlogFolderName = TBStyles.DrawThemedTextField(_devlogFolderName);
-            EditorGUILayout.EndHorizontal();
+            BeginFieldRow(new GUIContent("Note Folder", "Optional folder name to organize your notes."));
+            _devlogFolderName = TBStyles.DrawThemedTextField(_devlogFolderName, GUILayout.MinWidth(0f));
+            EndFieldRow();
 
-            EditorGUILayout.BeginHorizontal();
-            ThemedTooltip.Label(new GUIContent("Tags (comma-separated)", "Add descriptive tags to help filter and find this note later."), null, GUILayout.Width(EditorGUIUtility.labelWidth));
-            _devlogTags = TBStyles.DrawThemedTextField(_devlogTags);
-            EditorGUILayout.EndHorizontal();
+            BeginFieldRow(new GUIContent("Tags (comma-separated)", "Add descriptive tags to help filter and find this note later."));
+            _devlogTags = TBStyles.DrawThemedTextField(_devlogTags, GUILayout.MinWidth(0f));
+            EndFieldRow();
 
-            ThemedTooltip.Label(new GUIContent("Markdown Content:", "Write your developer log or release notes here using Markdown."));
+            ThemedTooltip.Label(new GUIContent("Markdown Content:", "Write your developer log or release notes here using Markdown."), Wrap(EditorStyles.wordWrappedMiniLabel));
             using (var scope = new EditorGUILayout.VerticalScope())
             {
                 if (Event.current.type == EventType.Repaint)
@@ -846,14 +1231,18 @@ namespace AwesomeTaskManager.Next.UI
                 GUILayout.Space(2);
                 EditorGUILayout.BeginHorizontal();
                 GUILayout.Space(2);
-                _devlogContent = EditorGUILayout.TextArea(_devlogContent, TBStyles.CardTextArea, GUILayout.Height(160));
+                _devlogContent = DrawScrollableTextArea("ATMNextDevlogContent", _devlogContent, 160f);
                 GUILayout.Space(2);
                 EditorGUILayout.EndHorizontal();
                 GUILayout.Space(2);
             }
 
-            EditorGUILayout.BeginHorizontal();
-            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.NotesTabIcon} Auto-Generate Draft", "Scan all 'Done' tasks and generate a Markdown draft of release notes."), TBStyles.StandardButton, GUILayout.Height(28)))
+            bool stackDevlogButtons = !RowFits(TBStyles.StandardButton,
+                $"{TBStyles.NotesTabIcon} Auto-Generate Draft",
+                $"{TBStyles.NewCardIcon} Create Quick Note",
+                $"{TBStyles.PriorityFilterIcon} Copy Sprint Summary Prompt");
+            BeginAdaptiveRow(stackDevlogButtons);
+            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.NotesTabIcon} Auto-Generate Draft", "Scan all 'Done' tasks and generate a Markdown draft of release notes."), WrapButton(), GUILayout.MinHeight(28f), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
             {
                 var doneCards = ATMNextService.GetCards().Where(c => c.completed).ToList();
                 var inProgress = ATMNextService.GetCards().Where(c => !c.completed).ToList();
@@ -874,7 +1263,7 @@ namespace AwesomeTaskManager.Next.UI
                 ShowNotification(new GUIContent("Draft generated!"));
             }
 
-            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.NewCardIcon} Create Quick Note", "Save your devlog or release notes as a Markdown Quick Note in the project."), TBStyles.StandardButton, GUILayout.Height(28)))
+            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.NewCardIcon} Create Quick Note", "Save your devlog or release notes as a Markdown Quick Note in the project."), WrapButton(), GUILayout.MinHeight(28f), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
             {
                 if (!string.IsNullOrWhiteSpace(_devlogTitle))
                 {
@@ -887,7 +1276,7 @@ namespace AwesomeTaskManager.Next.UI
                 }
             }
 
-            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.PriorityFilterIcon} Copy Sprint Summary Prompt", "Generate and copy a prompt that helps an AI write a sprint summary based on your current task status."), TBStyles.StandardButton, GUILayout.Height(28)))
+            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.PriorityFilterIcon} Copy Sprint Summary Prompt", "Generate and copy a prompt that helps an AI write a sprint summary based on your current task status."), WrapButton(), GUILayout.MinHeight(28f), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
             {
                 var cards = ATMNextService.GetCards().Select(c => $"- [{c.category}] {c.title}: {(c.completed ? "DONE" : "IN_PROGRESS")}").ToList();
                 string prompt = ATMNextPromptTemplates.SprintSummaryPrompt
@@ -897,15 +1286,16 @@ namespace AwesomeTaskManager.Next.UI
                 GUIUtility.systemCopyBuffer = prompt;
                 ShowNotification(new GUIContent("Sprint Summary prompt copied!"));
             }
-            EditorGUILayout.EndHorizontal();
+            EndAdaptiveRow(stackDevlogButtons);
         }
 
         private void DrawSprintHealthTab()
         {
-            GUILayout.Label("📈 Sprint Health & Analytics", EditorStyles.boldLabel);
+            RefreshCardSnapshotIfNeeded();
+            GUILayout.Label("📈 Sprint Health & Analytics", Wrap(EditorStyles.boldLabel));
             EditorGUILayout.HelpBox("Monitor your sprint's health with completion percentages, board-wide statistics, and category distributions.", MessageType.Info);
             var data = _data;
-            var allCards = ATMNextService.GetCards();
+            var allCards = _snapshotCards;
 
             int total = allCards.Count;
             int done = allCards.Count(c => c.completed);
@@ -913,29 +1303,32 @@ namespace AwesomeTaskManager.Next.UI
             float progress = total > 0 ? (float)done / total : 0f;
 
             EditorGUILayout.BeginVertical(TBStyles.CardBox);
-            GUILayout.Label($"{TBStyles.PriorityFilterIcon} Sprint Progress", EditorStyles.boldLabel);
+            GUILayout.Label($"{TBStyles.PriorityFilterIcon} Sprint Progress", Wrap(EditorStyles.boldLabel));
             var progressRect = EditorGUILayout.GetControlRect(false, 20);
-            EditorGUI.ProgressBar(progressRect, progress, $"{done} / {total} Tasks ({Mathf.RoundToInt(progress * 100)}%)");
+            string progressLabel = NarrowLayout
+                ? $"{done}/{total} ({Mathf.RoundToInt(progress * 100)}%)"
+                : $"{done} / {total} Tasks ({Mathf.RoundToInt(progress * 100)}%)";
+            EditorGUI.ProgressBar(progressRect, progress, progressLabel);
             ThemedTooltip.SetTooltip(progressRect, $"Overall completion across all boards: {done} tasks done out of {total} total.");
             EditorGUILayout.EndVertical();
 
             EditorGUILayout.Space(8);
-            GUILayout.Label("Board Statistics:", EditorStyles.boldLabel);
-            ThemedTooltip.LabelField("Total Boards:", data.boards.Count.ToString(), $"Total number of Kanban boards: {data.boards.Count}");
-            ThemedTooltip.LabelField("Total Task Cards:", total.ToString(), $"Total number of task cards across all boards: {total}");
-            ThemedTooltip.LabelField("Completed Cards:", done.ToString(), $"Number of cards marked as completed: {done}");
-            ThemedTooltip.LabelField("Pending Tasks:", pending.ToString(), $"Number of cards still to be done: {pending}");
-            ThemedTooltip.LabelField("Quick Notes:", (data.notes?.Count ?? 0).ToString(), $"Total number of Quick Notes: {data.notes?.Count ?? 0}");
-            ThemedTooltip.LabelField("Note Folders:", (data.noteFolders?.Count ?? 0).ToString(), $"Total number of note folders: {data.noteFolders?.Count ?? 0}");
+            GUILayout.Label("Board Statistics:", Wrap(EditorStyles.boldLabel));
+            DrawStatRow("Total Boards:", data.boards.Count.ToString(), $"Total number of Kanban boards: {data.boards.Count}");
+            DrawStatRow("Total Task Cards:", total.ToString(), $"Total number of task cards across all boards: {total}");
+            DrawStatRow("Completed Cards:", done.ToString(), $"Number of cards marked as completed: {done}");
+            DrawStatRow("Pending Tasks:", pending.ToString(), $"Number of cards still to be done: {pending}");
+            DrawStatRow("Quick Notes:", (data.notes?.Count ?? 0).ToString(), $"Total number of Quick Notes: {data.notes?.Count ?? 0}");
+            DrawStatRow("Note Folders:", (data.noteFolders?.Count ?? 0).ToString(), $"Total number of note folders: {data.noteFolders?.Count ?? 0}");
 
             EditorGUILayout.Space(10);
-            GUILayout.Label("Categories Breakdown:", EditorStyles.boldLabel);
+            GUILayout.Label("Categories Breakdown:", Wrap(EditorStyles.boldLabel));
             foreach (var cat in data.categories)
             {
                 int count = allCards.Count(c => string.Equals(c.category, cat, StringComparison.OrdinalIgnoreCase));
                 if (count > 0)
                 {
-                    ThemedTooltip.LabelField($"• {cat}:", $"{count} cards", $"{cat}: {count} cards in this category.");
+                    DrawStatRow($"• {cat}:", $"{count} cards", $"{cat}: {count} cards in this category.");
                 }
             }
         }
@@ -943,7 +1336,7 @@ namespace AwesomeTaskManager.Next.UI
         private void DrawAgentFileButton(string relativeFilePath)
         {
             string displayName = relativeFilePath.Replace('\\', '/');
-            if (ThemedTooltip.Button(new GUIContent($"Update {System.IO.Path.GetFileName(relativeFilePath)}", $"Update {displayName} in project root"), TBStyles.StandardButton, GUILayout.Height(24)))
+            if (ThemedTooltip.Button(new GUIContent($"Update {System.IO.Path.GetFileName(relativeFilePath)}", $"Update {displayName} in project root"), WrapButton(), GUILayout.MinHeight(24f), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
             {
                 var result = ATMNextAgentProfile.UpdateAgentFile(relativeFilePath);
                 string message = result == ATMNextAgentProfile.AgentFileUpdateResult.Updated ? $"{displayName} updated!"
@@ -955,53 +1348,51 @@ namespace AwesomeTaskManager.Next.UI
 
         private void DrawAgentSetupTab()
         {
-            GUILayout.Label("🤖 AI Agent & MCP Integration", EditorStyles.boldLabel);
+            GUILayout.Label("🤖 AI Agent & MCP Integration", Wrap(EditorStyles.boldLabel));
             EditorGUILayout.HelpBox("Configure Junie Pro, Cursor, Claude Code, or Unity AI Assistant to automatically consult, update, and manage your Kanban boards and notes.", MessageType.Info);
 
             EditorGUILayout.Space(8);
             using (new EditorGUILayout.VerticalScope(TBStyles.CardBox))
             {
-                GUILayout.Label("🔌 Unity CLI & MCP Integration (Recommended)", EditorStyles.boldLabel);
+                GUILayout.Label("🔌 Unity CLI & MCP Integration (Recommended)", Wrap(EditorStyles.boldLabel));
                 EditorGUILayout.HelpBox("Unity now recommends using the Unity CLI for MCP integration. It is free and does not require an AI tools subscription.\n" +
-                                        "Docs: https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli", MessageType.None);
+                                        "Use the documentation link below for setup instructions.", MessageType.None);
+                if (ThemedTooltip.Button(new GUIContent("Open Unity CLI documentation", "Open Unity's Unity CLI and MCP integration documentation."), WrapButton(), GUILayout.MinHeight(24f), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
+                {
+                    Application.OpenURL("https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli");
+                }
                 
                 EditorGUILayout.Space(2);
-                GUILayout.Label("1. Prerequisites (Unity 6+)", EditorStyles.miniBoldLabel);
+                GUILayout.Label("1. Prerequisites (Unity 6+)", Wrap(EditorStyles.miniBoldLabel));
                 EditorGUILayout.HelpBox("• Unity 6 (6000.0) LTS or later, with the Editor open.", MessageType.None);
 
                 EditorGUILayout.Space(2);
-                GUILayout.Label("2. Install Unity CLI", EditorStyles.miniBoldLabel);
-                EditorGUILayout.HelpBox("• Recent Unity Hub versions install it automatically.\n" +
-                                        "• Windows:\n  winget install Unity.CLI\n" +
-                                        "• macOS:\n  brew install --cask unity-cli", MessageType.None);
-                
-                EditorGUILayout.Space(2);
-                GUILayout.Label("3. Setup & Configure (run in the project folder)", EditorStyles.miniBoldLabel);
+                GUILayout.Label("2. Setup & Configure (run in the project folder)", Wrap(EditorStyles.miniBoldLabel));
                 EditorGUILayout.HelpBox("• Install pipeline: unity pipeline install\n  Check it with: unity status\n" +
                                         "• Configure client: unity mcp configure <client>\n  e.g. claude, cursor, vscode, windsurf (list all: unity mcp configure --list)\n" +
                                         "• (Optional) Install skills: unity skill install <agent-name>", MessageType.None);
 
                 EditorGUILayout.Space(2);
-                GUILayout.Label("4. Direct Commands", EditorStyles.miniBoldLabel);
-                EditorGUILayout.HelpBox("If your agent can run shell commands, it can drive the Editor directly with 'unity command' (lists available commands). Arbitrary C# runs via 'unity command script eval --code \"...\"' (Pipeline 0.9+). This is faster and uses fewer tokens than MCP.", MessageType.None);
-
-                EditorGUILayout.Space(2);
-                GUILayout.Label("5. Start Chatting", EditorStyles.miniBoldLabel);
+                GUILayout.Label("3. Start Chatting", Wrap(EditorStyles.miniBoldLabel));
                 EditorGUILayout.HelpBox("Once configured, simply ask your AI agent to manage your tasks or notes, and it will use the available 'atm_' MCP tools automatically.", MessageType.None);
             }
 
             EditorGUILayout.Space(8);
             using (new EditorGUILayout.VerticalScope(TBStyles.CardBox))
             {
-                GUILayout.Label("🌉 External AI Bridge", EditorStyles.boldLabel);
+                GUILayout.Label("🌉 External AI Bridge", Wrap(EditorStyles.boldLabel));
                 EditorGUILayout.HelpBox("If your AI (Junie, Cursor, Rider) cannot call MCP tools directly, it can use the file-based bridge:\n\n" +
-                                        "1. AI writes to: ProjectSettings/AwesomeTaskManager/external_command.json\n" +
+                                        "1. AI writes to: ProjectSettings / AwesomeTaskManager / external_command.json\n" +
                                         "2. Unity processes it and writes to: external_result.json\n\n" +
                                         "This bridge is active as long as this Unity Editor is open.", MessageType.None);
             }
 
             EditorGUILayout.Space(8);
-            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.NotesTabIcon} Update All AI Instruction Files (AGENTS, CLAUDE, Cursor, Windsurf, Copilot)", "Generates and updates AGENTS.md, CLAUDE.md, .cursorrules, .windsurfrules, and .github/copilot-instructions.md in the project root."), TBStyles.StandardButton, GUILayout.Height(30)))
+            const string updateAllLabel = "Update All AI Instruction Files (AGENTS, CLAUDE, Cursor, Windsurf, Copilot)";
+            string displayedUpdateAllLabel = RowFits(TBStyles.StandardButton, $"{TBStyles.NotesTabIcon} {updateAllLabel}")
+                ? $"{TBStyles.NotesTabIcon} {updateAllLabel}"
+                : "Update All AI Instruction Files";
+            if (ThemedTooltip.Button(new GUIContent(displayedUpdateAllLabel, "Generates and updates AGENTS.md, CLAUDE.md, .cursorrules, .windsurfrules, and .github/copilot-instructions.md in the project root."), WrapButton(), GUILayout.MinHeight(30f), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
             {
                 int count = ATMNextAgentProfile.EnsureAllAgentFilesUpdated(out int failedCount);
                 int total = ATMNextAgentProfile.AgentFilePaths.Length;
@@ -1013,32 +1404,37 @@ namespace AwesomeTaskManager.Next.UI
                 ShowNotification(new GUIContent(message));
             }
 
-            using (new EditorGUILayout.HorizontalScope())
+            bool stackAgentFileRows = !RowFits(TBStyles.StandardButton, "Update AGENTS.md", "Update CLAUDE.md", "Update .cursorrules");
+            BeginAdaptiveRow(stackAgentFileRows);
             {
                 DrawAgentFileButton("AGENTS.md");
                 DrawAgentFileButton("CLAUDE.md");
                 DrawAgentFileButton(".cursorrules");
             }
-            using (new EditorGUILayout.HorizontalScope())
+            EndAdaptiveRow(stackAgentFileRows);
+
+            bool stackMoreAgentFileRows = !RowFits(TBStyles.StandardButton, "Update .windsurfrules", "Update copilot-instructions.md");
+            BeginAdaptiveRow(stackMoreAgentFileRows);
             {
                 DrawAgentFileButton(".windsurfrules");
                 DrawAgentFileButton(System.IO.Path.Combine(".github", "copilot-instructions.md"));
             }
+            EndAdaptiveRow(stackMoreAgentFileRows);
 
-            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.BoardTabIcon} Copy Agent Guidelines to Clipboard", "Copy the full AI integration guidelines to your clipboard for use in external LLM tools."), TBStyles.StandardButton, GUILayout.Height(26)))
+            if (ThemedTooltip.Button(new GUIContent($"{TBStyles.BoardTabIcon} Copy Agent Guidelines to Clipboard", "Copy the full AI integration guidelines to your clipboard for use in external LLM tools."), WrapButton(), GUILayout.MinHeight(26f), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true)))
             {
                 GUIUtility.systemCopyBuffer = ATMNextAgentProfile.AgentGuideline;
                 ShowNotification(new GUIContent("Agent guidelines copied!"));
             }
 
             EditorGUILayout.Space(12);
-            GUILayout.Label($"Available Tools ({_availableToolCatalog.Sum(c => c.Tools.Length)} MCP & Bridge Endpoints):", EditorStyles.boldLabel);
+            GUILayout.Label($"Available Tools ({_availableToolCatalog.Sum(c => c.Tools.Length)} MCP & Bridge Endpoints):", Wrap(EditorStyles.boldLabel));
             EditorGUILayout.Space(4);
 
             using (new EditorGUILayout.HorizontalScope())
             {
                 ThemedTooltip.Label("🔍", "Filter available tools by name or description", null, GUILayout.Width(18), GUILayout.Height(20));
-                _toolSearchQuery = TBStyles.DrawThemedTextField(_toolSearchQuery, TBStyles.ThemedSearchField, GUILayout.Height(20));
+                _toolSearchQuery = TBStyles.DrawThemedTextField(_toolSearchQuery, TBStyles.ThemedSearchField, GUILayout.Height(20), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true));
                 if (!string.IsNullOrEmpty(_toolSearchQuery))
                 {
                     if (ThemedTooltip.Button("✕", "Clear search filter", TBStyles.ToolbarButton, GUILayout.Width(22), GUILayout.Height(20)))
@@ -1051,10 +1447,12 @@ namespace AwesomeTaskManager.Next.UI
 
             EditorGUILayout.Space(6);
 
-            float originalLabelWidth = EditorGUIUtility.labelWidth;
-            EditorGUIUtility.labelWidth = 240;
-
-            _agentSetupScroll = EditorGUILayout.BeginScrollView(_agentSetupScroll, GUILayout.Height(240));
+            bool narrowToolList = ContentWidth < 480f;
+            if (!narrowToolList)
+            {
+                EditorGUIUtility.labelWidth = Mathf.Min(240f, Mathf.Max(EditorGUIUtility.labelWidth, ContentWidth * 0.45f));
+            }
+            _agentSetupScroll = EditorGUILayout.BeginScrollView(_agentSetupScroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUI.skin.scrollView, GUILayout.Height(240));
 
             int totalMatches = 0;
             string query = (_toolSearchQuery ?? "").Trim();
@@ -1075,11 +1473,19 @@ namespace AwesomeTaskManager.Next.UI
                     if (renderedAnyCategory) EditorGUILayout.Space(4);
                     renderedAnyCategory = true;
 
-                    GUILayout.Label($"{cat.CategoryName} ({matchingTools.Length})", EditorStyles.miniBoldLabel);
+                    GUILayout.Label($"{cat.CategoryName} ({matchingTools.Length})", Wrap(EditorStyles.miniBoldLabel));
 
                     foreach (var tool in matchingTools)
                     {
-                        ThemedTooltip.LabelField($"• {tool.Name}", tool.Description, tool.Description);
+                        if (narrowToolList)
+                        {
+                            GUILayout.Label($"• {tool.Name}", Wrap(EditorStyles.boldLabel), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true));
+                            GUILayout.Label(tool.Description, Wrap(EditorStyles.wordWrappedMiniLabel), GUILayout.MinWidth(0f), GUILayout.ExpandWidth(true));
+                        }
+                        else
+                        {
+                            ThemedTooltip.LabelField($"• {tool.Name}", tool.Description, tool.Description);
+                        }
                     }
                 }
             }
@@ -1090,8 +1496,6 @@ namespace AwesomeTaskManager.Next.UI
             }
 
             EditorGUILayout.EndScrollView();
-
-            EditorGUIUtility.labelWidth = originalLabelWidth;
         }
 
         private void DrawFooter()
@@ -1103,9 +1507,15 @@ namespace AwesomeTaskManager.Next.UI
                     TBStyles.DrawGlassPanel(scope.rect, TBStyles.TopBarBg, EditorGUIUtility.isProSkin ? new Color(1f, 1f, 1f, 0.05f) : new Color(1f, 1f, 1f, 0.2f), false);
                 }
 
-                GUILayout.Label(" Awesome Task Manager Next – AI Edition", EditorStyles.miniLabel);
+                string fullTitle = " Awesome Task Manager Next – AI Edition";
+                string buttonLabel = "Open Main Task Board";
+                float titleAndButtonWidth = EditorStyles.miniLabel.CalcSize(new GUIContent(fullTitle)).x +
+                                            EditorStyles.miniLabel.margin.horizontal +
+                                            TBStyles.ToolbarButton.CalcSize(new GUIContent(buttonLabel)).x +
+                                            TBStyles.ToolbarButton.margin.horizontal + 8f;
+                GUILayout.Label(ContentWidth > titleAndButtonWidth ? fullTitle : " ATM Next", EditorStyles.miniLabel, GUILayout.MinWidth(0f));
                 GUILayout.FlexibleSpace();
-                if (ThemedTooltip.Button(new GUIContent("Open Main Task Board", "Open the standard Awesome Task Manager Kanban board window."), TBStyles.ToolbarButton))
+                if (ThemedTooltip.Button(new GUIContent(buttonLabel, "Open the standard Awesome Task Manager Kanban board window."), TBStyles.ToolbarButton, GUILayout.MinWidth(0f)))
                 {
                     TaskBoardWindow.Open();
                 }

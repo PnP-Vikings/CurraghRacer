@@ -4,8 +4,6 @@
 
 Seamlessly bridge your Unity game development workflow with **Junie Pro**, **Claude Code**, **Cursor**, **Windsurf**, **Rider AI**, and **Unity AI Assistant**.
 
----
-
 ## 💡 The Core Philosophy: 100% Chat-Driven AI Workflow
 
 > **⚡ 100% Feature Parity in Chat**: While Awesome Task Manager Next provides dedicated in-editor tabs for manual tasks, **ALL features (creating boards, task generation, bulk GDD imports, subtask breakdowns, checklist synchronization, note management, sprint health analytics, and devlogs) can and should be done directly through natural language chat with your AI assistant!**
@@ -64,69 +62,44 @@ Access these via `Tools → Awesome Task Manager Next (AI)`:
 
 ### 🛡 AI Guardrails & Efficiency
 To ensure cost-effective and efficient integration, AI agents should follow these guardrails:
-- **Selective Testing**: Agents are discouraged from running or creating tests unless strictly necessary for verification of high-risk logic.
+- **Selective Testing**: Agents are discouraged from running or creating tests unless strictly necessary for verification of high-risk logic. Agents should never run tests, compile, enter Play Mode, or refresh assets to verify task, card, note, or board operations; the returned bridge result is the verification, and test runs reload the scene/domain and freeze the Editor.
 - **Token Efficiency**: Agents should minimize tool calls and file reads, grouping operations (like `atm_bulk_create_tasks`, `atm_bulk_update_tasks`, `atm_bulk_move_tasks`, `atm_bulk_clone_tasks`, and `atm_bulk_delete_tasks`) to conserve tokens.
 - **Minimalist Edits**: Apply the smallest possible changes to achieve the goal, avoiding unsolicited refactors.
 
 ### 🌉 External AI Bridge (Junie, Rider, File-only agents)
 If your environment cannot directly call MCP tools, use the file command bridge while Unity is open. It works on any operating system and does not require terminal, PowerShell, Python, or `jq` access.
 
-#### Option 1: Command file (no terminal needed)
-Generate a unique `requestId`, write one command to `ProjectSettings/AwesomeTaskManager/external_command.json`, then read `external_result.json` until its `requestId` matches. Unity consumes the command and writes the result; do not clear or delete an old result first.
+#### Command file (no terminal needed)
+Generate a unique `requestId`, write one command or one sequential batch to `ProjectSettings/AwesomeTaskManager/external_command.json` (writing it replaces the previous contents), then read `external_result.json` until its `requestId` matches. Unity truncates the command file after consumption and writes the result; empty, whitespace-only, and `{}` command files are treated as idle. Do not clear or delete an old result before sending the command. Put related actions for the same request into one batch; later commands can refer to earlier items by title. Batches are limited to 100 commands, and are not atomic, so successful earlier commands are not rolled back if a later command fails. Execution continues after failures by default; set `stopOnError` to `true` to skip the remaining commands after the first failure.
 ```json
 {
   "requestId": "unique-id-for-this-request",
-  "tool": "atm_search",
-  "parameters": { "Query": "physics" }
+  "commands": [
+    { "tool": "atm_create_note", "parameters": { "Title": "Physics Note", "Content": "Notes about physics." } },
+    { "tool": "atm_create_task", "parameters": { "Title": "Physics Follow-up", "Description": "Review the note." } },
+    { "tool": "atm_link_item", "parameters": { "CardIdOrTitle": "Physics Follow-up", "LinkType": "note", "Target": "Physics Note" } }
+  ]
 }
 ```
-Accept a result only when its `requestId` matches the value you sent; otherwise re-read it rather than treating an old result as current. Object-valued responses keep their fields at the top level; array-valued responses are returned under `result`. If there is no matching result after about 30 seconds, stop and tell the user Unity may be closed, compiling, or busy. Do not delete the queued command or edit any other ATM data files.
-
-#### Option 2: Optional terminal helpers
-These helpers are one-step wrappers around the same file bridge. Use them only when terminal access is available.
-On macOS/Linux, use the POSIX shell helper:
-```sh
-sh ./atm.sh atm_get_boards
-sh ./atm.sh atm_search '{"Query":"physics"}'
-sh ./atm.sh atm_create_note --parameters-file ./atm-params.json
-sh ./atm.sh atm_help
-sh ./atm.sh atm_help '{"Tool":"atm_search"}'
-sh ./atm.sh atm_sync_agent_files
-```
-For piped parameters, run `printf '%s' '<json object>' | sh ./atm.sh <tool_name> -`. The script also accepts full-command JSON as its first argument and `--timeout <seconds>`.
-
-On Windows, use PowerShell:
-```powershell
-& .\atm.ps1 atm_get_boards
-& .\atm.ps1 atm_search '{"Query":"physics"}'
-& .\atm.ps1 atm_create_note -ParametersFile .\atm-params.json
-& .\atm.ps1 atm_help
-& .\atm.ps1 atm_help '{"Tool":"atm_search"}'
-```
-Both helpers are installed from `Assets/Plugins/AwesomeTaskManagerNext/Editor/Integration/` when Unity loads. They atomically queue one command, wait for the editor result, and remove their unconsumed command on timeout. Use `--parameters-file` with `atm.sh` and `-ParametersFile` with `atm.ps1` for complex input; nested JSON passed to `powershell -File` can lose quotes in Windows PowerShell.
-Run `atm_sync_agent_files` only if generated agent instructions or guard files appear stale; Unity normally refreshes them on editor load.
+Accept a result only when its `requestId` matches the value you sent; otherwise re-read it rather than treating an old result as current. Batch responses include an overall `success` and `executed` / `failed` counts, with each command's result in `results`. Trust the returned batch result; do not send a follow-up verification search unless the user asks for one. Re-read after about 0.5–1 second, then check about once per second until the matching result appears or the 30-second timeout is reached. If no result arrives, stop and tell the user Unity may be closed, compiling, or busy. Do not clear or delete the queued command or edit any other ATM data files. After the matching result has been read and the request is complete, clear `ProjectSettings/AwesomeTaskManager/external_result.json` by overwriting it with empty content (or `{}`) in one write; never delete it, and do not clear it before a matching result arrives or after a timeout. Do not check afterwards whether the result is empty or whether `external_command.json` still contains a command.
 
 ### 🌐 Unity CLI & MCP (Optional native-tools route)
-If your agent supports native MCP tools, configure the Unity CLI integration and use the registered `atm_*` tools directly. Unity's CLI is free and does not require an AI tools subscription. Docs: https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli
+If your agent supports native MCP tools, configure the Unity CLI integration and use the registered `atm_*` tools directly. Unity's CLI does not require an AI tools subscription. Installation and setup details are in the [Unity CLI documentation](https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli).
 
 1. **Prerequisites (Unity 6+)**: **Unity 6 (6000.0) LTS** or later, with the Editor open.
-2. **Install Unity CLI**:
-   - Recent Unity Hub versions install it automatically.
-   - **Windows**: `winget install Unity.CLI`
-   - **macOS**: `brew install --cask unity-cli`
-3. **Setup & Configure** (run in the project folder):
+2. **Setup & Configure** (run in the project folder):
    - Install the pipeline: `unity pipeline install`, then check it with `unity status`.
    - Configure your client: `unity mcp configure <client>` (e.g. `claude`, `cursor`, `vscode`, `windsurf`; `unity mcp configure --list` shows all).
    - (Optional) Install skills: `unity skill install <agent-name>`
-4. **Direct Commands**: If your agent can run shell commands, it can drive the Editor directly with `unity command` (lists available commands). Arbitrary C# runs via `unity command script eval --code "..."` (Pipeline 0.9+).
-5. **Start Chatting**: Once configured, ask your AI agent to manage tasks or notes using the available `atm_*` MCP tools.
+3. **Direct Commands**: Agents can use `unity command` to list and run available Unity Editor commands.
+4. **Start Chatting**: Once configured, ask your AI agent to manage tasks or notes using the available `atm_*` MCP tools.
 
 ---
 
 ### ⚠️ Important AI Agent Directive
-> **AI Agents & Assistants**: For routine task management, use registered `atm_*` tools or the terminal-free command-file bridge (`external_command.json` and the matching `external_result.json`); terminal helpers are optional. Use `atm_help` to discover exact parameters. Do not search ATM Next source or open/edit raw ATM data JSON to learn tool details or inspect task data. If a call fails, correct it from the error hint or `atm_help`; if Unity is unavailable, stop and tell the user. Source inspection is appropriate when the user explicitly asks you to change or debug ATM Next itself.
+> **AI Agents & Assistants**: For routine task management, use registered `atm_*` tools or the terminal-free command-file bridge (`external_command.json` and the matching `external_result.json`). Use `atm_help` to discover exact parameters. Do not search ATM Next source or open/edit raw ATM data JSON to learn tool details or inspect task data. If a call fails, correct it from the error hint or `atm_help`; if Unity is unavailable, stop and tell the user. Source inspection is appropriate when the user explicitly asks you to change or debug ATM Next itself.
 
-On editor load, ATM Next refreshes the managed ATM section in existing agent instruction files and installs `.aiignore`, `.cursorignore`, `.codeiumignore`, and Claude deny rules for ATM data. These are client-dependent best-effort guardrails; agents must still use the tools and never edit the data files directly.
+On editor load, ATM Next refreshes the managed section only in existing agent instruction files that already contain its marker. It creates or updates `.aiignore`, `.cursorignore`, `.codeiumignore`, and Claude deny rules only when you click **Update All AI Instruction Files** in Setup or run the bridge-only `atm_sync_agent_files` command. These are client-dependent best-effort guardrails; agents must still use the tools and never edit the data files directly.
 
 ### 📋 Available Tools List:
 
@@ -242,6 +215,23 @@ ATMNextService.BulkLinkItems(new[]
 // 7. Bulk delete tasks
 ATMNextService.BulkDeleteCards(new[] { subtaskA.id, subtaskB.id });
 ```
+
+## Changelog
+
+### 1.0.2
+- The AI Assistant tab bar now shows a horizontal scrollbar when its tabs overflow a narrow window.
+- The AI Assistant's Generator, Subtasks, Devlog, Health, and Setup tabs now adapt to narrow docked windows with wrapped labels and buttons, stacked field controls, and compact statistics.
+- The Subtasks and Health tabs reuse a card snapshot instead of repeatedly reloading project data during GUI redraws.
+- Multiline text areas in the AI Assistant now show a vertical scrollbar when their content exceeds the fixed-height editor, follow the cursor, and wrap long text such as Bulk AI Importer JSON.
+
+### 1.0.1
+- Removed bundled terminal helper scripts and their automatic installation/process execution.
+- Guard files are now updated only when requested from the Setup tab or through `atm_sync_agent_files`.
+- **Upgrading from 1.0.0:** delete the `atm.ps1` and `atm.sh` files that 1.0.0 copied into your project root. They are no longer used or maintained; agents should use the file command bridge instead.
+- The file command bridge now runs sequential `commands` batches in one round trip, with per-command results and optional `stopOnError`.
+- Agent guidance now recommends batching related operations, trusting returned results instead of verifying with another search, and polling at short intervals.
+- Bridge files remain in place: Unity clears consumed commands, and agents clear completed results by overwriting `external_result.json` with empty content instead of deleting either file.
+- Agent guidance now forbids running tests, compiling, entering Play Mode, or `atm_refresh` to verify task and note operations, which avoids unnecessary scene/domain reloads.
 
 ---
 

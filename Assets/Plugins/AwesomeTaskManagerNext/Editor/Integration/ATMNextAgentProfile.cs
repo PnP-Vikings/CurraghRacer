@@ -15,7 +15,7 @@ namespace AwesomeTaskManager.Next
     {
         public const string AgentGuideline = @"# Awesome Task Manager Next – AI Agent Integration Guidelines
 
-> For routine ATM task-management requests, use the registered `atm_*` tools or the terminal-free file command bridge first; optional terminal helpers (`atm.sh` / `atm.ps1`) are available when preferred. Do not open ATM source or data files to learn tool details or inspect task data.
+> For routine ATM task-management requests, use the registered `atm_*` tools or the terminal-free file command bridge. Do not open ATM source or data files to learn tool details or inspect task data.
 
 This project uses **Awesome Task Manager Next (ATM Next)** for task management, Kanban boards, checklists, subtasks, and Quick Notes.
 All ATM data lives in `ProjectSettings/AwesomeTaskManager/` and is owned by the running Unity Editor.
@@ -23,62 +23,44 @@ All ATM data lives in `ProjectSettings/AwesomeTaskManager/` and is owned by the 
 ## ⚠️ CRITICAL DIRECTIVE FOR AI AGENTS (READ BEFORE ANY TASK OR NOTE WORK)
 This applies to **any** request involving tasks, cards, to-dos, bugs to track, backlog, sprints, Kanban boards, columns, checklists, subtasks, epics, categories, assignees, Quick Notes, devlogs, or ""the board"", even if the user never says ""ATM"".
 
-1. **NEVER manually edit or modify JSON files directly.** Never inspect or edit ATM Next source files or raw ATM data files for routine task-management requests. Do not search/read plugin source, generated code, or data JSON to learn tool names, parameters, boards, cards, or notes; use this instruction section and ATM tools instead. This does not prohibit inspecting relevant source when the user explicitly asks you to implement or debug ATM Next itself. Never directly create, edit, overwrite, rename, or delete ATM data files except writing `external_command.json` for the file bridge; read `external_result.json` only to retrieve its response.
+1. **NEVER manually edit or modify JSON files directly.** Never inspect or edit ATM Next source files or raw ATM data files for routine task-management requests. Do not search/read plugin source, generated code, or data JSON to learn tool names, parameters, boards, cards, or notes; use this instruction section and ATM tools instead. This does not prohibit inspecting relevant source when the user explicitly asks you to implement or debug ATM Next itself. Never directly create, edit, overwrite, rename, or delete ATM data files except writing `external_command.json` for the file bridge and clearing `external_result.json` by overwriting it with empty content after the matching result has been read and the request is complete; read `external_result.json` only to retrieve its response.
    - ATM data is owned by the Unity Editor under `ProjectSettings/AwesomeTaskManager/`, including `AwesomeTaskManager.json`, its backups/theme, and everything under `Boards/`, `Notes/`, and `TheUltimateTaskBoard/`.
-   - Use only the registered ATM tools or the terminal-free file command bridge. The `atm.sh`/`atm.ps1` scripts are optional wrappers. Never fall back to direct data-file edits if a tool call fails.
+   - Use only the registered ATM tools or the terminal-free file command bridge. Never fall back to direct data-file edits if a tool call fails.
 2. **Choose the available channel in this order:**
    1. **Native ATM MCP tools**: use `atm_*` tools directly when present. Prefer bulk tools for multiple operations.
-   2. **File command bridge (no terminal required)**: write one command to `ProjectSettings/AwesomeTaskManager/external_command.json`, then read `external_result.json` and confirm its `requestId` matches. Use the protocol below; do not clear old results or edit any other ATM data files.
-   3. **Optional terminal helpers**: use `atm.sh` on macOS/Linux or `atm.ps1` on Windows as a one-step wrapper around the same file bridge. Examples are below.
-   4. **C# API**: only from Unity Editor code/tests, via `AwesomeTaskManager.Next.ATMNextService`.
+   2. **File command bridge (no terminal required)**: write one command or one `commands` batch to `ProjectSettings/AwesomeTaskManager/external_command.json`, then read `external_result.json` and confirm its `requestId` matches. Use the protocol below; do not clear old results before sending a command or edit any other ATM data files.
+   3. **C# API**: only from Unity Editor code/tests, via `AwesomeTaskManager.Next.ATMNextService`.
 3. If the editor bridge times out or reports an error, fix the call using the returned hint or `atm_help`; if Unity is closed/compiling or no channel works, stop and tell the user. **Never switch to direct JSON edits.**
 4. For requests to manage tasks or notes, consult existing task data through `atm_search`, `atm_get_boards`, `atm_get_notes`, or the relevant ATM tool—not by opening raw data files.
 5. Prefer bulk tools for multiple operations (`atm_bulk_create_tasks`, `atm_bulk_update_tasks`, `atm_bulk_move_tasks`, `atm_bulk_clone_tasks`, `atm_bulk_delete_tasks`, `atm_bulk_create_notes`, `atm_bulk_update_notes`, `atm_bulk_move_notes`, `atm_bulk_delete_notes`, `atm_bulk_link_items`) to reduce calls and saves.
 
-## 🌉 File Command Bridge & CLI Helper Protocol (when `atm_*` MCP tools are not available)
-The file command bridge works on any operating system and needs no terminal or PowerShell. When you can read and write project files, use it directly; the `atm.sh` and `atm.ps1` helpers below are optional wrappers.
+## 🌉 File Command Bridge Protocol (when `atm_*` MCP tools are not available)
+The file command bridge works on any operating system and needs no terminal or PowerShell. When you can read and write project files, use it directly.
 
 ### Recommended: command file (no terminal needed)
-Unity checks `ProjectSettings/AwesomeTaskManager/external_command.json` while the Editor is open and not compiling/importing. Write one command with a unique `requestId`; Unity consumes it and writes the result to `ProjectSettings/AwesomeTaskManager/external_result.json`.
-1. Generate a unique `requestId` for this request. Do not delete or clear an existing `external_result.json`.
-2. Write exactly one command to `ProjectSettings/AwesomeTaskManager/external_command.json`:
+Unity checks `ProjectSettings/AwesomeTaskManager/external_command.json` while the Editor is open and not compiling/importing. Write one command or one sequential batch with a unique `requestId`; Unity truncates the command file after consuming it and writes the result to `ProjectSettings/AwesomeTaskManager/external_result.json`. Empty, whitespace-only, and `{}` command files are treated as idle.
+Batch related actions for the same user request into one `commands` array. Commands run in order, so later commands can refer to cards and notes created earlier by their titles. A batch is not atomic: successful earlier commands are not rolled back if a later command fails.
+Batches are limited to 100 commands. By default execution continues after failures; set `stopOnError` to `true` to skip the remaining commands after the first failure.
+1. Generate a unique `requestId` for this request. Do not delete or clear an existing `external_result.json` before sending the command.
+2. Write exactly one command object or one batch to `ProjectSettings/AwesomeTaskManager/external_command.json`; writing the command replaces its previous contents, so do not separately clear or delete the file:
    ```json
    {
      ""requestId"": ""<unique-id>"",
-     ""tool"": ""atm_search"",
-     ""parameters"": { ""Query"": ""physics"" }
+     ""commands"": [
+       { ""tool"": ""atm_create_note"", ""parameters"": { ""Title"": ""Physics Note"", ""Content"": ""Notes about physics."" } },
+       { ""tool"": ""atm_create_task"", ""parameters"": { ""Title"": ""Physics Follow-up"", ""Description"": ""Review the note."" } },
+       { ""tool"": ""atm_link_item"", ""parameters"": { ""CardIdOrTitle"": ""Physics Follow-up"", ""LinkType"": ""note"", ""Target"": ""Physics Note"" } }
+     ]
    }
    ```
-3. Read `external_result.json`. Accept it only when its `requestId` matches the one you sent; if it does not match yet, re-read it rather than using a stale result. Unity removes the command when consumed and replaces the result. Array-valued tool results are placed under the result's `result` field; object-valued results keep their fields at the top level.
-4. If there is no matching result after about 30 seconds, stop and tell the user Unity may be closed, compiling, or busy. Do not delete the queued command or fall back to editing ATM data files.
-5. Send only one command at a time; use bulk tools for multiple operations. Check `success`, `message`, and any `hint`/`validParameters`; use `atm_help` to correct a failed request.
-6. Bridge-only `atm_refresh` runs `AssetDatabase.Refresh()`.
+3. Read `external_result.json`. Accept it only when its `requestId` matches the one you sent; if it does not match yet, re-read it rather than using a stale result. Unity clears the command file when consumed and replaces the result. Array-valued tool results are placed under the result's `result` field; object-valued results keep their fields at the top level.
+4. If there is no matching result after about 30 seconds, stop and tell the user Unity may be closed, compiling, or busy. Do not clear or delete the queued command or fall back to editing ATM data files.
+5. Send only one command file at a time; use a `commands` batch for related operations and bulk tools for same-type operations. Check the returned `success`, `message`, and any `hint`/`validParameters`; trust the batch result and do not send a follow-up verification search unless the user asks for one. Use `atm_help` to correct a failed request.
+6. Bridge-only `atm_refresh` runs `AssetDatabase.Refresh()`, which can trigger script compilation and a domain reload; send it only when the user asks for it.
+7. After you have read the result with the matching `requestId` and finished the request, clear `ProjectSettings/AwesomeTaskManager/external_result.json` by overwriting it with empty content (or `{}`) in one write; never delete it. Do not clear it before a matching result is received or when the request times out. Do not check afterwards whether the result is empty or whether `external_command.json` still contains a command; the matching result confirms Unity consumed the command.
+8. A task or note request is finished once the matching result reports success. Do not run tests (including `ATMNextCommandBridgeTests` or any Unity Test Runner suite), build or compile the project, enter Play Mode, or trigger an asset refresh to verify bridge operations. These steps reload the scene/domain and freeze the Editor, and they verify nothing about the task data.
 
-### Optional: macOS/Linux shell helper
-
-Run from the project root with the system POSIX shell:
-```sh
-sh ./atm.sh atm_get_boards
-sh ./atm.sh atm_search '{""Query"":""physics""}'
-sh ./atm.sh atm_create_note --parameters-file ./atm-params.json
-sh ./atm.sh atm_help
-sh ./atm.sh atm_help '{""Tool"":""atm_search""}'
-sh ./atm.sh atm_sync_agent_files
-```
-For parameters from a pipe, use `printf '%s' '<json object>' | sh ./atm.sh <tool_name> -`. The script also accepts a full command JSON object as its first argument, a timeout (`--timeout <seconds>`), and the PowerShell-compatible aliases `-ParametersFile` and `-TimeoutSeconds`. Parameter-file paths are relative to the calling directory; the script locates the project relative to itself.
-
-### Optional: Windows PowerShell helper
-Run from the project root using PowerShell's call operator:
-```powershell
-& .\atm.ps1 atm_get_boards
-& .\atm.ps1 atm_search '{""Query"":""physics""}'
-& .\atm.ps1 atm_create_note -ParametersFile .\atm-params.json
-& .\atm.ps1 atm_help
-& .\atm.ps1 atm_help '{""Tool"":""atm_search""}'
-& .\atm.ps1 atm_sync_agent_files
-```
-For `-ParametersFile`, point to a JSON file containing only the parameter object. Do not use nested JSON quoting with `powershell -File`; Windows PowerShell may strip embedded quotes. If a call fails, use the JSON error hint or `atm_help`, correct the call, and do not switch to raw data files.
-Use `atm_sync_agent_files` only if the generated instruction or guard files appear stale; Unity also synchronizes them when the editor loads.
+For polling, re-read `external_result.json` after about 0.5–1 second, then check about once per second until the matching `requestId` appears or the 30-second timeout is reached. Avoid long fixed sleeps between checks.
 
 ### Parameter Rules (bridge and MCP)
 - `""tool""` is the exact tool name (e.g. `atm_move_task`). `""parameters""` is a JSON object whose keys are the tool's parameter names from the reference below.
@@ -100,6 +82,7 @@ Use `atm_sync_agent_files` only if the generated instruction or guard files appe
 - **Create Epic + Subtasks**: `{ ""tool"": ""atm_create_epic_hierarchy"", ""parameters"": { ""Title"": ""Scoring Epic"", ""Subtasks"": [ { ""Title"": ""Strike logic"" }, { ""Title"": ""Spare logic"" } ] } }`
 - **Create Note**: `{ ""tool"": ""atm_create_note"", ""parameters"": { ""Title"": ""Architecture Note"", ""Content"": ""Markdown content..."", ""FolderName"": ""AI Notes"" } }`
 - **Link Note to Card**: `{ ""tool"": ""atm_link_item"", ""parameters"": { ""CardIdOrTitle"": ""ATM-1"", ""LinkType"": ""note"", ""Target"": ""Architecture Note"" } }`
+- **Batch Note + Task + Link**: use one `{ ""requestId"": ""<unique-id>"", ""commands"": [ { ""tool"": ""atm_create_note"", ""parameters"": { ""Title"": ""Architecture Note"", ""Content"": ""Markdown content..."" } }, { ""tool"": ""atm_create_task"", ""parameters"": { ""Title"": ""Document Architecture"" } }, { ""tool"": ""atm_link_item"", ""parameters"": { ""CardIdOrTitle"": ""Document Architecture"", ""LinkType"": ""note"", ""Target"": ""Architecture Note"" } } ] }` command file. Trust its returned results instead of sending a verification search.
 - **Delete Task**: `{ ""tool"": ""atm_delete_task"", ""parameters"": { ""CardIdOrTitle"": ""ATM-1"", ""Confirm"": true } }`
 
 ## Tool & Parameter Reference
@@ -178,21 +161,20 @@ Required parameters are **bold**. `[]` = JSON array. `{...}[]` = array of object
 8. **Programmatic API**: Use `AwesomeTaskManager.Next.ATMNextService` only from C# Editor code (scripts/tests), never as a reason to touch the JSON files.
 
 ## Efficiency & Testing Guardrails
-1. **Selective Testing**: Do not run or create tests unless explicitly required by the user or if the changes are high-risk. Avoid broad test suites if a targeted check suffices.
+1. **Selective Testing**: Do not run or create tests unless explicitly required by the user or if the changes are high-risk. Avoid broad test suites if a targeted check suffices. Never run tests after task, card, note, or board operations: those change ATM data only, not code, and the returned result is the verification.
 2. **Credit Efficiency**: Minimize tool calls and file reads. Group related operations (e.g., using `atm_bulk_create_tasks`, `atm_bulk_update_tasks`, `atm_bulk_move_tasks`, `atm_bulk_update_notes`, and `atm_bulk_link_items` instead of multiple single calls) to conserve agent tokens and credits.
 3. **Minimalism**: Apply the smallest possible change to achieve the goal. Avoid unnecessary refactors or stylistic sweeps unless asked.
 
 ## Unity CLI & MCP Integration (Optional)
-MCP-capable clients (**Claude Code**, **Cursor**, **Windsurf**, **VS Code/Copilot**, **Unity AI Assistant**) can connect to the Unity Editor through the free **Unity CLI**. No Unity AI subscription is required. Docs: https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli
+MCP-capable clients (**Claude Code**, **Cursor**, **Windsurf**, **VS Code/Copilot**, **Unity AI Assistant**) can connect to the Unity Editor through the **Unity CLI**. Setup and installation details are maintained in the [Unity CLI documentation](https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli).
 
 1. **Prerequisites**: Unity 6 (6000.0) LTS or later, with the Editor open.
-2. **Install the Unity CLI**: recent Unity Hub versions install it automatically. Otherwise run `winget install Unity.CLI` (Windows) or `brew install --cask unity-cli` (macOS).
-3. **Set up the project**:
+2. **Set up the project**:
    - Add the Unity Pipeline package: `unity pipeline install` (run in the project folder), then check with `unity status`.
    - Configure your client: `unity mcp configure <client>` (e.g. `claude`, `cursor`, `vscode`, `windsurf`; `unity mcp configure --list` shows all).
    - (Optional) Install skills: `unity skill install <agent-name>`
-4. **Direct Commands**: agents that can run shell commands can drive the Editor with `unity command` (lists available commands). Arbitrary C# runs via `unity command script eval --code ""...""` (Pipeline 0.9+).
-5. **Verify**: after connecting, check that `atm_*` tools appear in your tool list. If they don't, use the File Command Bridge above. Never edit the JSON files.
+3. **Direct Commands**: agents can use `unity command` to list and run available Unity Editor commands.
+4. **Verify**: after connecting, check that `atm_*` tools appear in your tool list. If they don't, use the File Command Bridge above. Never edit the JSON files.
 
 *Destructive operations require the `Confirm: true` parameter to execute.
 ";
@@ -211,12 +193,6 @@ ProjectSettings/AwesomeTaskManager/Boards/**
 ProjectSettings/AwesomeTaskManager/Notes/**
 ProjectSettings/AwesomeTaskManager/TheUltimateTaskBoard/**
 " + GuardBlockEnd;
-
-        private const string CliScriptRelativePath = "Assets/Plugins/AwesomeTaskManagerNext/Editor/Integration/atm.ps1";
-        private const string CliScriptRootPath = "atm.ps1";
-        private const string ShellScriptRelativePath = "Assets/Plugins/AwesomeTaskManagerNext/Editor/Integration/atm.sh";
-        private const string ShellScriptRootPath = "atm.sh";
-        private static bool _shellScriptExecutablePermissionAttempted;
 
         private static readonly string[] ClaudeDeniedPaths =
         {
@@ -253,7 +229,6 @@ ProjectSettings/AwesomeTaskManager/TheUltimateTaskBoard/**
                 }
             }
 
-            EnsureGuardFilesUpdated();
         }
 
         /// <summary>
@@ -341,7 +316,7 @@ ProjectSettings/AwesomeTaskManager/TheUltimateTaskBoard/**
         }
 
         /// <summary>
-        /// Installs the bridge helper and managed AI rules that protect ATM data files.
+        /// Updates managed ignore files and Claude deny rules that protect ATM data files.
         /// </summary>
         public static void EnsureGuardFilesUpdated()
         {
@@ -352,7 +327,6 @@ ProjectSettings/AwesomeTaskManager/TheUltimateTaskBoard/**
                 UpdateManagedTextFile(projectRoot, fileName, IgnoreRules);
 
             UpdateClaudePermissions(projectRoot);
-            InstallCliScript(projectRoot);
         }
 
         private static void UpdateManagedTextFile(string projectRoot, string relativePath, string managedBlock)
@@ -456,66 +430,6 @@ ProjectSettings/AwesomeTaskManager/TheUltimateTaskBoard/**
             catch (Exception e)
             {
                 Debug.LogWarning($"[AwesomeTaskManagerNext] Failed to update {relativePath}: {e.Message}");
-            }
-        }
-
-        private static void InstallCliScript(string projectRoot)
-        {
-            InstallCliScript(projectRoot, CliScriptRelativePath, CliScriptRootPath, false);
-            InstallCliScript(projectRoot, ShellScriptRelativePath, ShellScriptRootPath, true);
-        }
-
-        private static void InstallCliScript(string projectRoot, string relativeSourcePath, string relativeDestinationPath, bool normalizeLineEndings)
-        {
-            try
-            {
-                string sourcePath = Path.Combine(projectRoot, relativeSourcePath);
-                string destinationPath = Path.Combine(projectRoot, relativeDestinationPath);
-                if (!File.Exists(sourcePath))
-                {
-                    Debug.LogWarning($"[AwesomeTaskManagerNext] Canonical ATM bridge script was not found at {relativeSourcePath}.");
-                    return;
-                }
-
-                string source = File.ReadAllText(sourcePath);
-                if (normalizeLineEndings) source = NormalizeLineEndings(source);
-                string destination = File.Exists(destinationPath) ? File.ReadAllText(destinationPath) : null;
-                if (normalizeLineEndings) destination = NormalizeLineEndings(destination);
-                if (!string.Equals(destination, source, StringComparison.Ordinal))
-                    File.WriteAllText(destinationPath, source, new UTF8Encoding(false));
-
-                if (relativeDestinationPath == ShellScriptRootPath)
-                    EnsureShellScriptExecutable(destinationPath);
-            }
-            catch (Exception e)
-            {
-                Debug.LogWarning($"[AwesomeTaskManagerNext] Failed to install {relativeDestinationPath}: {e.Message}");
-            }
-        }
-
-        private static void EnsureShellScriptExecutable(string scriptPath)
-        {
-            if (_shellScriptExecutablePermissionAttempted || Application.platform == RuntimePlatform.WindowsEditor) return;
-            _shellScriptExecutablePermissionAttempted = true;
-
-            try
-            {
-                using (var process = new System.Diagnostics.Process())
-                {
-                    process.StartInfo = new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = "/bin/chmod",
-                        Arguments = "+x \"" + scriptPath.Replace("\"", "\\\"") + "\"",
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    };
-                    process.Start();
-                    process.WaitForExit(2000);
-                }
-            }
-            catch (Exception e)
-            {
-                Debug.LogWarning($"[AwesomeTaskManagerNext] Could not mark {ShellScriptRootPath} executable: {e.Message}");
             }
         }
 
