@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <objects serializationModel="Studio.02.02.00">
-	<object class="AudioFile" id="{00ee10bb-3478-42c9-bf71-5aad682574a6}">
+	<object class="AudioFile" id="{aab664b3-fc22-4218-bfd6-c75eaef01665}">
 		<property name="assetPath">
-			<value>Construction site ambience.wav</value>
+			<value>Small construction site ambience.wav</value>
 		</property>
 		<property name="isStreaming">
 			<value>true</value>
@@ -14,7 +14,7 @@
 			<value>2</value>
 		</property>
 		<property name="length">
-			<value>30.000045351473922</value>
+			<value>29.482721088435373</value>
 		</property>
 		<relationship name="masterAssetFolder">
 			<destination>{29fe2d1b-bed0-4178-ab38-476d0a028a05}</destination>

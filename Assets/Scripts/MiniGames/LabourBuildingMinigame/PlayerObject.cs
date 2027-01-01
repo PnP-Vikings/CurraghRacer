@@ -32,6 +32,7 @@ public class PlayerObject : MonoBehaviour
 
     public TextMeshProUGUI inventory;
 
+    public bool isMoving = false; // Needed for Labourer audio script
     [SerializeField] LabourerAudio labourerAudio;
 
     // Start is called once before the first execution of Update after the MonoBehaviour is created
@@ -72,12 +73,6 @@ public class PlayerObject : MonoBehaviour
             
             coroutine = StartCoroutine(PlayerMove(hit.point));
             newPosition = hit.point;
-
-            //if (labourerAudio != null)
-            //{
-            //    Debug.Log("labourerAudio found - AudioDebug");
-            //    labourerAudio.LabourerFootsteps();
-            //}
         }
     }
 
@@ -87,6 +82,7 @@ public class PlayerObject : MonoBehaviour
         target.y += distanceToFloor;
         while (Vector3.Distance(transform.position, target) > 0.1f)
         {
+            isMoving = true;
             Vector3 destination = Vector3.MoveTowards(transform.position, target, playerSpeed * Time.deltaTime);
             //transform.position = destination;
             Vector3 direction = target - transform.position;
@@ -95,14 +91,9 @@ public class PlayerObject : MonoBehaviour
 
             transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(direction.normalized), rotationSpeed * Time.deltaTime);
 
-            if (labourerAudio != null)
-            {
-                Debug.Log("labourerAudio found - AudioDebug");
-                labourerAudio.LabourerFootsteps();
-            }
-
             yield return null;
         }
+        isMoving = false;
     }
 
     void OnTriggerEnter(Collider other)
@@ -136,6 +127,12 @@ public class PlayerObject : MonoBehaviour
             if (mortar <= 0)
             {
                 isMortar = false;
+            }
+
+                // Play block drop sound //
+            if(labourerAudio != null)
+            {
+                labourerAudio.blockDrop.start();
             }
         }
     }
